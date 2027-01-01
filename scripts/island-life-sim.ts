@@ -89,8 +89,31 @@ export interface IslandLifeSimResult {
     heals: number;
     refuels: number;
     leisure: number;
+    deposit: number;
+    withdraw: number;
+    eat_from_storage: number;
+    plant: number;
+    harvest: number;
+    build_storehouse: number;
+    build_workshop: number;
   };
   actionFailures: Record<string, number>;
+  storage: {
+    storehouses: number;
+    capacity: number;
+    total: number;
+    food: number;
+    wood: number;
+    stone: number;
+    deposits: number;
+    withdrawals: number;
+    depositedUnits: number;
+    withdrawnUnits: number;
+  };
+  cropPlanted: number;
+  cropHarvested: number;
+  cropsPlanted: number;
+  cropsReady: number;
   leisures: number;
   settlements: {
     count: number;
@@ -114,6 +137,13 @@ export interface IslandLifeSimResult {
       litCampfires: number;
       shelters: number;
       shelterCapacity: number;
+      storehouses: number;
+      storageCapacity: number;
+      storageFood: number;
+      storageWood: number;
+      storageStone: number;
+      workshops: number;
+      crops: number;
       tools: number;
       foodUnits: number;
       stableTicks: number;
@@ -157,6 +187,8 @@ export interface IslandLifeSimResult {
     campfires: number;
     litCampfires: number;
     shelters: number;
+    storehouses: number;
+    workshops: number;
   };
   social: {
     talks: number;
@@ -453,6 +485,11 @@ export async function runIslandLifeSim(options: SimOptions): Promise<IslandLifeS
     actions: { ...stats.actions },
     actionTotals: { ...stats.actionTotals },
     actionFailures: { ...stats.actionFailures },
+    storage: { ...stats.storage },
+    cropPlanted: stats.cropPlanted,
+    cropHarvested: stats.cropHarvested,
+    cropsPlanted: stats.cropsPlanted,
+    cropsReady: stats.cropsReady,
     leisures: stats.actionTotals.leisure,
     settlements: {
       count: stats.settlements.count,
@@ -514,6 +551,11 @@ function printSummary(result: IslandLifeSimResult, quiet: boolean): void {
   );
   console.log(
     `actionTotals=${JSON.stringify(result.actionTotals)} leisures=${result.leisures}`,
+  );
+  console.log(
+    `storage=${JSON.stringify(result.storage)} crops planted=${result.cropsPlanted}` +
+      ` ready=${result.cropsReady} totalPlanted=${result.cropPlanted}` +
+      ` totalHarvested=${result.cropHarvested}`,
   );
   console.log(
     `animals=${JSON.stringify(result.animals.counts)} births=${JSON.stringify(result.animals.births)}` +

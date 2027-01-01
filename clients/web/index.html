@@ -1043,7 +1043,11 @@
     explore: "探索",
     flee: "逃跑",
     heal: "治疗",
-    leisure: "休闲"
+    leisure: "休闲",
+    build_storehouse: "建造仓库",
+    build_workshop: "建造工坊",
+    farm: "农耕",
+    stockpile: "囤货"
   };
   var LIFE_ACTION_LABELS = {
     moving: "移动",
@@ -1064,6 +1068,8 @@
     socializing: "社交",
     relaxing: "放松",
     healing: "治疗",
+    farming: "农耕",
+    storing: "收纳",
     fleeing: "逃跑",
     wandering: "闲逛",
     gather: "采集",
@@ -1083,6 +1089,8 @@
     craft_fishing_rod: "制作鱼竿",
     build_campfire: "搭建篝火",
     build_shelter: "搭建庇护所",
+    build_storehouse: "建造仓库",
+    build_workshop: "建造工坊",
     warm_up: "烤火取暖",
     warm_up_shelter: "躲进庇护所取暖",
     eat_berries: "吃浆果",
@@ -1210,8 +1218,13 @@
     wall: "木墙",
     bed: "简易床",
     fishing_rod: "鱼竿",
+    berry: "浆果",
     raw_fish: "生鱼",
+    raw_meat: "生肉",
     cooked_fish: "烤鱼",
+    cooked_meat: "熟肉",
+    wood: "木头",
+    stone: "石头",
     pickaxe: "镐",
     iron_ore: "铁矿石",
     iron_ingot: "铁锭",
@@ -1861,6 +1874,33 @@
     return n === null ? 0 : Math.max(0, Math.floor(n));
   }
 
+  function readLifeStorage(ent) {
+    var c = comp(ent, "LifeStorage");
+    if (!c) return null;
+    var capacity = lifeNonNegInt(c.capacity);
+    var raw = c.stock && typeof c.stock === "object" && !Array.isArray(c.stock) ? c.stock : {};
+    var stock = {
+      berry: lifeNonNegInt(raw.berry),
+      raw_fish: lifeNonNegInt(raw.raw_fish),
+      raw_meat: lifeNonNegInt(raw.raw_meat),
+      cooked_fish: lifeNonNegInt(raw.cooked_fish),
+      cooked_meat: lifeNonNegInt(raw.cooked_meat),
+      wood: lifeNonNegInt(raw.wood),
+      stone: lifeNonNegInt(raw.stone)
+    };
+    var food = stock.berry + stock.raw_fish + stock.raw_meat +
+      stock.cooked_fish + stock.cooked_meat;
+    var total = food + stock.wood + stock.stone;
+    return {
+      capacity: capacity,
+      stock: stock,
+      total: total,
+      food: food,
+      wood: stock.wood,
+      stone: stock.stone
+    };
+  }
+
   function readLifeSettlements() {
     var c = comp(worldEntity(), "LifeSettlements");
     if (!c || !Array.isArray(c.settlements)) return [];
@@ -1873,6 +1913,18 @@
       var stage = typeof raw.stage === "string" ? cleanText(raw.stage, 16).toLowerCase() : "";
       var campfires = lifeNonNegInt(raw.campfires);
       var litCampfires = Math.min(campfires, lifeNonNegInt(raw.litCampfires));
+      var facilityKeys = [
+        "storehouses", "storageCapacity", "storageFood", "storageWood",
+        "storageStone", "workshops", "crops"
+      ];
+      var hasFacilities = false;
+      for (var fk = 0; fk < facilityKeys.length; fk += 1) {
+        if (Object.prototype.hasOwnProperty.call(raw, facilityKeys[fk]) &&
+            raw[facilityKeys[fk]] !== undefined) {
+          hasFacilities = true;
+          break;
+        }
+      }
       rows.push({
         id: id,
         x: finiteNumber(raw.x),
@@ -1889,7 +1941,15 @@
         foodUnits: lifeNonNegInt(raw.foodUnits),
         stableTicks: lifeNonNegInt(raw.stableTicks),
         foundedTick: lifeNonNegInt(raw.foundedTick),
-        stageSinceTick: lifeNonNegInt(raw.stageSinceTick)
+        stageSinceTick: lifeNonNegInt(raw.stageSinceTick),
+        storehouses: lifeNonNegInt(raw.storehouses),
+        storageCapacity: lifeNonNegInt(raw.storageCapacity),
+        storageFood: lifeNonNegInt(raw.storageFood),
+        storageWood: lifeNonNegInt(raw.storageWood),
+        storageStone: lifeNonNegInt(raw.storageStone),
+        workshops: lifeNonNegInt(raw.workshops),
+        crops: lifeNonNegInt(raw.crops),
+        hasFacilities: hasFacilities
       });
     }
     return rows;
@@ -1914,7 +1974,37 @@
       }
       if (s.id < primary.id) primary = s;
     }
-    return { count: rows.length, primary: primary, list: rows };
+    var summary = {
+      count: rows.length,
+      primary: primary,
+      list: rows,
+      hasFacilities: false,
+      totalMembers: 0,
+      totalShelters: 0,
+      totalCampfires: 0,
+      totalStorehouses: 0,
+      totalStorageCapacity: 0,
+      totalStorageFood: 0,
+      totalStorageWood: 0,
+      totalStorageStone: 0,
+      totalWorkshops: 0,
+      totalCrops: 0
+    };
+    for (var j = 0; j < rows.length; j += 1) {
+      var row = rows[j];
+      summary.hasFacilities = summary.hasFacilities || !!row.hasFacilities;
+      summary.totalMembers += row.members;
+      summary.totalShelters += row.shelters;
+      summary.totalCampfires += row.campfires;
+      summary.totalStorehouses += row.storehouses;
+      summary.totalStorageCapacity += row.storageCapacity;
+      summary.totalStorageFood += row.storageFood;
+      summary.totalStorageWood += row.storageWood;
+      summary.totalStorageStone += row.storageStone;
+      summary.totalWorkshops += row.workshops;
+      summary.totalCrops += row.crops;
+    }
+    return summary;
   }
 
   function lifeSettlementTitle(s) {
@@ -1926,6 +2016,19 @@
     parts.push("篝火 " + s.campfires + "（点燃 " + s.litCampfires + "）");
     if (s.tools > 0) parts.push("工具 " + s.tools);
     if (s.foodUnits > 0) parts.push("食物 " + s.foodUnits);
+    if (s.hasFacilities) {
+      var storageText = "仓库 " + s.storehouses;
+      if (s.storehouses > 0 || s.storageCapacity > 0 || s.storageFood > 0 ||
+          s.storageWood > 0 || s.storageStone > 0) {
+        storageText += "（容量 " + s.storageCapacity +
+          " · 食物 " + s.storageFood +
+          " · 木头 " + s.storageWood +
+          " · 石头 " + s.storageStone + "）";
+      }
+      parts.push(storageText);
+      parts.push("工坊 " + s.workshops);
+      parts.push("农田 " + s.crops);
+    }
     return s.id + (parts.length > 0 ? "：" + parts.join(" · ") : "");
   }
 
@@ -1933,16 +2036,27 @@
     if (!summary || !summary.primary) return "";
     var p = summary.primary;
     var totalMembers = 0, totalShelters = 0, totalCampfires = 0;
+    var totalStorehouses = 0, totalWorkshops = 0, totalCrops = 0;
+    var hasFacilities = !!summary.hasFacilities;
     for (var i = 0; i < summary.list.length; i += 1) {
       var row = summary.list[i];
       totalMembers += row.members;
       totalShelters += row.shelters;
       totalCampfires += row.campfires;
+      totalStorehouses += row.storehouses;
+      totalWorkshops += row.workshops;
+      totalCrops += row.crops;
+      if (row.hasFacilities) hasFacilities = true;
     }
     var parts = [];
     if (p.stageLabel) parts.push("阶段：" + p.stageLabel);
     parts.push("岛民 " + totalMembers);
     parts.push("庇护所 " + totalShelters);
+    if (hasFacilities) {
+      parts.push("仓库 " + totalStorehouses);
+      parts.push("工坊 " + totalWorkshops);
+      parts.push("农田 " + totalCrops);
+    }
     parts.push("篝火 " + totalCampfires);
     var text = parts.join(" · ");
     if (summary.count > 1) text = "聚落 " + summary.count + " · " + text;
@@ -2197,6 +2311,19 @@
         settleParts.push(lifeSettlementTitle(counts.settlementSummary.list[si]));
       }
       titleParts.push("聚落 " + counts.settlementSummary.count + "（" + settleParts.join("；") + "）");
+      if (counts.settlementSummary.hasFacilities) {
+        var fs = counts.settlementSummary;
+        var facilityTitle = "仓库 " + fs.totalStorehouses;
+        if (fs.totalStorageCapacity > 0 || fs.totalStorageFood > 0 ||
+            fs.totalStorageWood > 0 || fs.totalStorageStone > 0) {
+          facilityTitle += "（容量 " + fs.totalStorageCapacity +
+            " · 食物 " + fs.totalStorageFood +
+            " · 木头 " + fs.totalStorageWood +
+            " · 石头 " + fs.totalStorageStone + "）";
+        }
+        facilityTitle += " · 工坊 " + fs.totalWorkshops + " · 农田 " + fs.totalCrops;
+        titleParts.push(facilityTitle);
+      }
     }
     if (counts.agents > 0) {
       titleParts.push("需求均值：饥饿 " + lifeAvgText(counts.hungerSum, counts.hungerN) +
@@ -3580,6 +3707,25 @@
     return s;
   }
 
+  function lifeEventRawIdLike(value) {
+    var s = typeof value === "string" ? value.trim()
+      : (typeof value === "number" && Number.isFinite(value) ? String(value) : "");
+    if (!s) return false;
+    if (/^islander-\d+$/i.test(s)) return true;
+    if (/^实体#-?\d+$/.test(s)) return true;
+    if (/^-?\d+$/.test(s)) return true;
+    return false;
+  }
+
+  function lifeEventItemName(raw, fallback) {
+    if (typeof raw !== "string" || !raw.trim()) return fallback;
+    var key = raw.trim();
+    var label = itemLabel(key);
+    if (label && label !== key) return label;
+    if (Object.prototype.hasOwnProperty.call(ITEM_LABEL_FALLBACK, key)) return ITEM_LABEL_FALLBACK[key];
+    return fallback || "物品";
+  }
+
   function lifeEventLeisureName(p) {
     if (typeof p.name === "string" && p.name.trim()) return cleanText(p.name, 24);
     var eid = finiteNumber(p.entityId);
@@ -3630,6 +3776,11 @@
     var byName = typeof p.byName === "string" && p.byName.trim()
       ? cleanText(p.byName.trim(), 24)
       : lifeEventActor(p.by);
+    if (lifeEventRawIdLike(byName)) byName = "";
+    if ((kindKey === "plant" || kindKey === "harvest" || kindKey === "build") &&
+        (!subject || lifeEventRawIdLike(subject))) {
+      subject = byName || "";
+    }
     var causeRaw = typeof p.cause === "string" ? p.cause.trim() : "";
     var causeKey = causeRaw.toLowerCase();
     var causeText = causeRaw
@@ -3658,9 +3809,29 @@
           else if (subject) body = subject + " 被捕食";
           else body = "发生了捕食";
           break;
-        case "build":
-          body = (subject ? subject + " " : "") + "完成了建造";
+        case "build": {
+          var buildKindRaw = typeof p.buildingKind === "string" ? p.buildingKind.trim() : "";
+          var buildKindLabel = buildKindRaw ? kindLabel(buildKindRaw) : "";
+          var builderName = byName || subject || "岛民";
+          body = builderName + " 建起了" + (buildKindLabel || "建筑");
           break;
+        }
+        case "plant": {
+          var plantActor = byName || subject || "岛民";
+          var plantItem = lifeEventItemName(p.item, "浆果");
+          body = plantActor + " 种下了" + plantItem;
+          break;
+        }
+        case "harvest": {
+          var harvestActor = byName || subject || "岛民";
+          var harvestItem = lifeEventItemName(p.item, "浆果");
+          var harvestCountRaw = Number(p.count);
+          var harvestCount = Number.isFinite(harvestCountRaw)
+            ? Math.floor(harvestCountRaw) : 0;
+          body = harvestActor + " 收获了" + harvestItem +
+            (harvestCount > 1 ? " ×" + harvestCount : "");
+          break;
+        }
         case "craft":
           body = (subject ? subject + " " : "") + "完成了制作";
           break;
@@ -6834,6 +7005,20 @@
     }
     if (kind === "shelter" || kind === "storehouse" || kind === "workshop") {
       title = kindLabel(kind);
+      if (kind === "storehouse") {
+        var storageInfo = readLifeStorage(ent);
+        if (storageInfo) {
+          lines.push("库存：" + storageInfo.total + " / " + storageInfo.capacity);
+          lines.push("食物 " + storageInfo.food +
+            " · 木头 " + storageInfo.wood +
+            " · 石头 " + storageInfo.stone);
+          lines.push(itemLabel("berry") + " " + storageInfo.stock.berry +
+            " · " + itemLabel("raw_fish") + " " + storageInfo.stock.raw_fish +
+            " · " + itemLabel("raw_meat") + " " + storageInfo.stock.raw_meat);
+          lines.push(itemLabel("cooked_fish") + " " + storageInfo.stock.cooked_fish +
+            " · " + itemLabel("cooked_meat") + " " + storageInfo.stock.cooked_meat);
+        }
+      }
       lines.push("已完成建筑 · 实体 #" + ent.id);
       return { title: title, lines: lines };
     }
@@ -7192,6 +7377,12 @@
       if (!townCountsForLabel || townCountsForLabel.buildings <= 12) {
         label = kindLabel(kind);
         labelColor = "#fef3c7";
+      }
+      if (kind === "storehouse") {
+        var storeLabelInfo = readLifeStorage(ent);
+        if (storeLabelInfo) {
+          subLabel = "库存 " + storeLabelInfo.total + "/" + storeLabelInfo.capacity;
+        }
       }
     } else if (kind !== "tree" && kind !== "stone" && kind !== "driftwood" &&
         kind !== "berry_bush" && kind !== "iron_rock" && kind !== "herb" && kind !== "wall") {

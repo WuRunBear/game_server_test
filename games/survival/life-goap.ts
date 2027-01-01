@@ -62,7 +62,11 @@ export type LifeGoalId =
   | "socialize"
   | "shelter"
   | "heal"
-  | "leisure";
+  | "leisure"
+  | "build_storehouse"
+  | "build_workshop"
+  | "farm"
+  | "stockpile";
 
 const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
   {
@@ -83,17 +87,32 @@ const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
     id: "gather_wood",
     label: "gather wood",
     cost: 2,
-    preconditions: { woodAvailable: true, wood: { max: 4 } },
+    preconditions: { woodAvailable: true, wood: { max: 8 } },
     // Handler yields 1 wood per gather (trees/driftwood); keep planner and
     // runtime effects aligned so material plans succeed on the first attempt.
-    effects: { wood: { add: 1, min: 0, max: 5 } },
+    effects: { wood: { add: 1, min: 0, max: 9 } },
   },
   {
     id: "gather_stone",
     label: "gather stone",
     cost: 2,
-    preconditions: { stoneAvailable: true, stone: { max: 2 } },
-    effects: { stone: { add: 1, min: 0, max: 3 } },
+    preconditions: { stoneAvailable: true, stone: { max: 4 } },
+    effects: { stone: { add: 1, min: 0, max: 5 } },
+  },
+  {
+    id: "withdraw_wood",
+    label: "withdraw wood from storehouse",
+    // Shared stockpile is cheaper than gathering when available.
+    cost: 1,
+    preconditions: { storageWoodAvailable: true, wood: { max: 8 } },
+    effects: { wood: { add: 1, min: 0, max: 9 } },
+  },
+  {
+    id: "withdraw_stone",
+    label: "withdraw stone from storehouse",
+    cost: 1,
+    preconditions: { storageStoneAvailable: true, stone: { max: 4 } },
+    effects: { stone: { add: 1, min: 0, max: 5 } },
   },
   {
     id: "gather_herb",
@@ -108,8 +127,8 @@ const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
     cost: 1,
     preconditions: { wood: { min: 2 }, stone: { min: 1 }, hasSpear: false },
     effects: {
-      wood: { add: -2, min: 0, max: 5 },
-      stone: { add: -1, min: 0, max: 3 },
+      wood: { add: -2, min: 0, max: 9 },
+      stone: { add: -1, min: 0, max: 5 },
       hasSpear: true,
     },
   },
@@ -119,8 +138,8 @@ const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
     cost: 1,
     preconditions: { wood: { min: 3 }, stone: { min: 1 }, hasRod: false },
     effects: {
-      wood: { add: -3, min: 0, max: 5 },
-      stone: { add: -1, min: 0, max: 3 },
+      wood: { add: -3, min: 0, max: 9 },
+      stone: { add: -1, min: 0, max: 5 },
       hasRod: true,
     },
   },
@@ -186,12 +205,31 @@ const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
     effects: { hasRaw: false, hasFood: false, fed: true },
   },
   {
+    id: "eat_from_storage",
+    label: "eat from settlement storehouse",
+    cost: 3,
+    preconditions: { storageFoodAvailable: true, fed: false },
+    effects: { fed: true },
+  },
+  {
+    id: "harvest_crop",
+    label: "harvest settlement crop",
+    cost: 1,
+    preconditions: {
+      canFarm: true,
+      cropReady: true,
+      hasBerry: false,
+      hasFood: false,
+    },
+    effects: { hasBerry: true, hasFood: true },
+  },
+  {
     id: "refuel_fire",
     label: "refuel campfire",
     cost: 1,
     preconditions: { wood: { min: 1 }, fireNearby: true, fireLit: false },
     effects: {
-      wood: { add: -1, min: 0, max: 5 },
+      wood: { add: -1, min: 0, max: 9 },
       fireLit: true,
     },
   },
@@ -201,8 +239,8 @@ const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
     cost: 2,
     preconditions: { wood: { min: 3 }, stone: { min: 2 }, fireLit: false },
     effects: {
-      wood: { add: -3, min: 0, max: 5 },
-      stone: { add: -2, min: 0, max: 3 },
+      wood: { add: -3, min: 0, max: 9 },
+      stone: { add: -2, min: 0, max: 5 },
       fireLit: true,
     },
   },
@@ -212,10 +250,53 @@ const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
     cost: 2,
     preconditions: { wood: { min: 5 }, stone: { min: 1 }, shelterBuilt: false },
     effects: {
-      wood: { add: -5, min: 0, max: 5 },
-      stone: { add: -1, min: 0, max: 3 },
+      wood: { add: -5, min: 0, max: 9 },
+      stone: { add: -1, min: 0, max: 5 },
       shelterBuilt: true,
     },
+  },
+  {
+    id: "build_storehouse",
+    label: "build storehouse",
+    cost: 2,
+    preconditions: { wood: { min: 6 }, stone: { min: 2 }, storehouseBuilt: false },
+    effects: {
+      wood: { add: -6, min: 0, max: 9 },
+      stone: { add: -2, min: 0, max: 5 },
+      storehouseBuilt: true,
+    },
+  },
+  {
+    id: "build_workshop",
+    label: "build workshop",
+    cost: 2,
+    preconditions: { wood: { min: 6 }, stone: { min: 3 }, workshopBuilt: false },
+    effects: {
+      wood: { add: -6, min: 0, max: 9 },
+      stone: { add: -3, min: 0, max: 5 },
+      workshopBuilt: true,
+    },
+  },
+  {
+    id: "deposit_surplus",
+    label: "stockpile surplus in storehouse",
+    cost: 2,
+    // Stage/facility-gated: `canStockpile` only when camp+ owns a storehouse
+    // with free capacity and the NPC carries surplus above personal reserves.
+    preconditions: { canStockpile: true, stockpiled: false },
+    effects: { stockpiled: true },
+  },
+  {
+    id: "plant_crop",
+    label: "plant settlement crop",
+    cost: 3,
+    preconditions: {
+      canFarm: true,
+      cropNeeded: true,
+      plantReady: true,
+      cropPlanted: false,
+    },
+    effects: { cropPlanted: true, plantReady: false },
   },
   {
     id: "warm_up",
@@ -278,6 +359,10 @@ export const LIFE_GOAP_GOALS: Readonly<
   shelter: Object.freeze({ shelterBuilt: true }),
   heal: Object.freeze({ healed: true }),
   leisure: Object.freeze({ relaxed: true }),
+  build_storehouse: Object.freeze({ storehouseBuilt: true }),
+  build_workshop: Object.freeze({ workshopBuilt: true }),
+  farm: Object.freeze({ cropPlanted: true }),
+  stockpile: Object.freeze({ stockpiled: true }),
 });
 
 /** Default symbolic starting state for the island-life action catalogue. */
@@ -309,6 +394,18 @@ export function initialLifePlannerState(overrides: LifeState = {}): LifeState {
     healed: false,
     canLeisure: false,
     relaxed: false,
+    storageFoodAvailable: false,
+    storageWoodAvailable: false,
+    storageStoneAvailable: false,
+    storehouseBuilt: false,
+    workshopBuilt: false,
+    canStockpile: false,
+    stockpiled: false,
+    canFarm: false,
+    cropNeeded: false,
+    plantReady: false,
+    cropReady: false,
+    cropPlanted: false,
     ...overrides,
   };
 }

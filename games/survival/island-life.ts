@@ -23,6 +23,7 @@ import type { GameContext, OfflineAdvanceContext, System } from "../../src/game/
 import { defineComponent } from "../../src/core/component.js";
 import {
   Campfire,
+  Crop,
   Health,
   Inventory,
   ResourceNode,
@@ -37,6 +38,7 @@ import {
   buildContentPayload,
   CAMPFIRE_MAX_FUEL_TICKS,
   CAMPFIRE_RANGE,
+  CROP_BERRY_YIELD,
   ENEMY_DEFS,
   ITEMS,
   RESOURCE_DEFS,
@@ -157,7 +159,15 @@ export interface LifeSettlementMetrics {
   litCampfires: number;
   shelters: number;
   shelterCapacity: number;
+  storehouses: number;
+  storageCapacity: number;
+  storageFood: number;
+  storageWood: number;
+  storageStone: number;
+  workshops: number;
+  crops: number;
   tools: number;
+  /** Total carried food + shared storehouse food (storageFood). */
   foodUnits: number;
   foodDays: number;
   avgHunger: number;
@@ -176,6 +186,8 @@ export interface LifeStageThresholds {
   minShelters: number;
   /** Shelter capacity must be >= ceil(members * ratio). */
   minShelterCapacityRatio: number;
+  minStorehouses: number;
+  minWorkshops: number;
   minTools: number;
   minFoodDays: number;
   minAvgHunger: number;
@@ -196,6 +208,8 @@ export const LIFE_STAGE_THRESHOLDS: Readonly<
     minLitCampfires: 0,
     minShelters: 0,
     minShelterCapacityRatio: 0,
+    minStorehouses: 0,
+    minWorkshops: 0,
     minTools: 0,
     minFoodDays: 0,
     minAvgHunger: 45,
@@ -212,6 +226,8 @@ export const LIFE_STAGE_THRESHOLDS: Readonly<
     minLitCampfires: 1,
     minShelters: 1,
     minShelterCapacityRatio: 0.5,
+    minStorehouses: 1,
+    minWorkshops: 0,
     minTools: 2,
     minFoodDays: 0.1,
     minAvgHunger: 45,
@@ -228,6 +244,8 @@ export const LIFE_STAGE_THRESHOLDS: Readonly<
     minLitCampfires: 1,
     minShelters: 3,
     minShelterCapacityRatio: 1,
+    minStorehouses: 1,
+    minWorkshops: 1,
     minTools: 4,
     minFoodDays: 0.2,
     minAvgHunger: 45,
@@ -293,6 +311,8 @@ export function meetsLifeStageThresholds(
     metrics.litCampfires >= t.minLitCampfires &&
     metrics.shelters >= t.minShelters &&
     metrics.shelterCapacity >= Math.ceil(metrics.members * t.minShelterCapacityRatio) &&
+    metrics.storehouses >= t.minStorehouses &&
+    metrics.workshops >= t.minWorkshops &&
     metrics.tools >= t.minTools &&
     metrics.foodDays >= t.minFoodDays &&
     metrics.avgHunger >= t.minAvgHunger &&
@@ -309,8 +329,7 @@ export function lifeStageRegressionCondition(
 ): boolean {
   if (stage === "survival") return false;
   if (metrics.members <= 0) return true;
-  const structures = metrics.campfires + metrics.shelters;
-  if (structures <= 0) return true;
+  if (metrics.structures <= 0) return true;
   const crisis =
     metrics.criticalNeeds >= Math.max(1, Math.ceil(metrics.members * 0.3)) ||
     metrics.avgHunger < 25 ||
@@ -319,7 +338,10 @@ export function lifeStageRegressionCondition(
     metrics.avgHealth < 40 ||
     (metrics.foodDays <= 0 && metrics.avgHunger < 45);
   if (crisis) return true;
-  if (stage === "camp") return metrics.members < 2;
+  // A camp with a surviving resident and structures stays camp; without this
+  // a single-member camp oscillates camp <-> survival as its resident wanders
+  // past the assignment radius. Empty camps still regress via members <= 0.
+  if (stage === "camp") return metrics.members < 1;
   const minLit = stage === "village"
     ? LIFE_STAGE_THRESHOLDS.village.minLitCampfires
     : LIFE_STAGE_THRESHOLDS.town.minLitCampfires;
@@ -328,14 +350,17 @@ export function lifeStageRegressionCondition(
       metrics.members < 6 ||
       metrics.shelters < 1 ||
       metrics.campfires < 1 ||
-      metrics.litCampfires < minLit
+      metrics.litCampfires < minLit ||
+      metrics.storehouses < LIFE_STAGE_THRESHOLDS.village.minStorehouses
     );
   }
   return (
     metrics.members < 12 ||
     metrics.shelters < 2 ||
     metrics.campfires < 1 ||
-    metrics.litCampfires < minLit
+    metrics.litCampfires < minLit ||
+    metrics.storehouses < LIFE_STAGE_THRESHOLDS.town.minStorehouses ||
+    metrics.workshops < LIFE_STAGE_THRESHOLDS.town.minWorkshops
   );
 }
 
@@ -453,11 +478,46 @@ export interface LifeSettlement {
   litCampfires: number;
   shelters: number;
   shelterCapacity: number;
+  storehouses: number;
+  storageCapacity: number;
+  storageFood: number;
+  storageWood: number;
+  storageStone: number;
+  workshops: number;
+  crops: number;
   tools: number;
+  /** Total carried food + storageFood. */
   foodUnits: number;
   stableTicks: number;
   foundedTick: number;
   stageSinceTick: number;
+}
+
+export const LIFE_STORAGE_ITEM_IDS = [
+  "berry",
+  "raw_fish",
+  "raw_meat",
+  "cooked_fish",
+  "cooked_meat",
+  "wood",
+  "stone",
+] as const;
+export type LifeStorageItemId = (typeof LIFE_STORAGE_ITEM_IDS)[number];
+
+export interface LifeStorageStock {
+  berry: number;
+  raw_fish: number;
+  raw_meat: number;
+  cooked_fish: number;
+  cooked_meat: number;
+  wood: number;
+  stone: number;
+}
+
+export interface LifeStorageComponent {
+  /** Maximum total stored units across all stock items. */
+  capacity: number;
+  stock: LifeStorageStock;
 }
 
 export interface LifeSettlementsComponent {
@@ -515,6 +575,12 @@ export const LifeSettlements = defineComponent<LifeSettlementsComponent>("LifeSe
   replicateEveryTicks: 10,
 });
 
+export const LifeStorage = defineComponent<LifeStorageComponent>("LifeStorage", {
+  replicated: true,
+  persist: true,
+  replicateEveryTicks: 8,
+});
+
 /** Scenario-only components (never appended to the default ALL_COMPONENTS). */
 export const ISLAND_LIFE_COMPONENTS = [
   Villager,
@@ -524,13 +590,115 @@ export const ISLAND_LIFE_COMPONENTS = [
   LifeBonds,
   LifeShelter,
   LifeSettlements,
+  LifeStorage,
 ] as const;
 
 export const LIFE_SHELTER_CAPACITY = 6;
 export const LIFE_SHELTER_COST = Object.freeze({ wood: 5, stone: 1 });
 export const LIFE_CAMPFIRE_COST = Object.freeze({ wood: 3, stone: 2 });
+export const LIFE_STOREHOUSE_COST = Object.freeze({ wood: 6, stone: 2 });
+export const LIFE_WORKSHOP_COST = Object.freeze({ wood: 6, stone: 3 });
 export const LIFE_SHELTER_WORK_TICKS = 60;
 export const LIFE_CAMPFIRE_WORK_TICKS = 40;
+export const LIFE_STOREHOUSE_WORK_TICKS = 90;
+export const LIFE_WORKSHOP_WORK_TICKS = 100;
+export const LIFE_STORAGE_CAPACITY = 60;
+export const LIFE_STORAGE_WITHDRAW_TICKS = 4;
+export const LIFE_STORAGE_DEPOSIT_TICKS = 6;
+export const LIFE_STORAGE_EAT_TICKS = 8;
+export const LIFE_STORAGE_INTERACT_RANGE = 2.2;
+/** Personal carried reserves kept when depositing surplus into storage. */
+export const LIFE_STORAGE_FOOD_RESERVE = 1;
+export const LIFE_STORAGE_WOOD_RESERVE = 2;
+export const LIFE_STORAGE_STONE_RESERVE = 2;
+/** Crops within this radius of a settlement center belong to that settlement. */
+export const LIFE_SETTLEMENT_CROP_RADIUS = 20;
+/** Max distance from settlement center for deterministic crop placement. */
+export const LIFE_CROP_RING_MAX = 10;
+export const LIFE_PLANT_GATHER_TICKS = 10;
+export const LIFE_PLANT_TICKS = 20;
+export const LIFE_HARVEST_TICKS = 12;
+/** Target crop count per settlement: max(1, ceil(members / 6)). */
+export const LIFE_CROPS_PER_MEMBERS = 6;
+
+export function createEmptyLifeStorageStock(): LifeStorageStock {
+  return {
+    berry: 0,
+    raw_fish: 0,
+    raw_meat: 0,
+    cooked_fish: 0,
+    cooked_meat: 0,
+    wood: 0,
+    stone: 0,
+  };
+}
+
+export function createLifeStorage(capacity: number = LIFE_STORAGE_CAPACITY): LifeStorageComponent {
+  return { capacity, stock: createEmptyLifeStorageStock() };
+}
+
+export function isLifeStorageItemId(value: string): value is LifeStorageItemId {
+  return (LIFE_STORAGE_ITEM_IDS as readonly string[]).includes(value);
+}
+
+export function lifeStorageTotal(storage: LifeStorageComponent): number {
+  let total = 0;
+  for (const itemId of LIFE_STORAGE_ITEM_IDS) total += storage.stock[itemId];
+  return total;
+}
+
+export function lifeStorageFoodTotal(storage: LifeStorageComponent): number {
+  const stock = storage.stock;
+  return stock.berry + stock.raw_fish + stock.raw_meat + stock.cooked_fish + stock.cooked_meat;
+}
+
+/** Priority order for consuming shared food: cooked > raw > berries. */
+export function lifeStorageBestFoodItem(
+  storage: LifeStorageComponent,
+): LifeStorageItemId | null {
+  const priority: readonly LifeStorageItemId[] = [
+    "cooked_meat",
+    "cooked_fish",
+    "raw_meat",
+    "raw_fish",
+    "berry",
+  ];
+  for (const itemId of priority) {
+    if (storage.stock[itemId] > 0) return itemId;
+  }
+  return null;
+}
+
+/** Pure deposit respecting capacity; returns a new component or null. */
+export function lifeStorageAddItem(
+  storage: LifeStorageComponent,
+  itemId: LifeStorageItemId,
+  count: number = 1,
+): LifeStorageComponent | null {
+  if (!isLifeStorageItemId(itemId)) return null;
+  if (!Number.isSafeInteger(count) || count <= 0) return null;
+  const capacity = Math.max(0, Math.floor(storage.capacity));
+  if (lifeStorageTotal(storage) + count > capacity) return null;
+  return {
+    capacity: storage.capacity,
+    stock: { ...storage.stock, [itemId]: storage.stock[itemId] + count },
+  };
+}
+
+/** Pure withdrawal; returns a new component or null when stock is short. */
+export function lifeStorageRemoveItem(
+  storage: LifeStorageComponent,
+  itemId: LifeStorageItemId,
+  count: number = 1,
+): LifeStorageComponent | null {
+  if (!isLifeStorageItemId(itemId)) return null;
+  if (!Number.isSafeInteger(count) || count <= 0) return null;
+  if (storage.stock[itemId] < count) return null;
+  return {
+    capacity: storage.capacity,
+    stock: { ...storage.stock, [itemId]: storage.stock[itemId] - count },
+  };
+}
 
 export interface IslandLifeContentPayload extends ContentPayload {
   scenario: {
@@ -557,6 +725,12 @@ export interface IslandLifeContentPayload extends ContentPayload {
         workTicks: number;
         capacity: number;
       };
+      storehouse: {
+        cost: { wood: number; stone: number };
+        workTicks: number;
+        capacity: number;
+      };
+      workshop: { cost: { wood: number; stone: number }; workTicks: number };
     };
   };
 }
@@ -570,6 +744,10 @@ export const ISLAND_LIFE_GOAL_CODES = [
   "shelter",
   "heal",
   "leisure",
+  "build_storehouse",
+  "build_workshop",
+  "farm",
+  "stockpile",
   "idle",
 ] as const;
 
@@ -589,6 +767,8 @@ export const ISLAND_LIFE_ACTION_CODES = [
   "talking",
   "healing",
   "relaxing",
+  "farming",
+  "storing",
 ] as const;
 
 /** Scenario-only content payload: default content plus living-island metadata. */
@@ -624,6 +804,15 @@ export function buildIslandLifeContentPayload(): IslandLifeContentPayload {
           workTicks: LIFE_SHELTER_WORK_TICKS,
           capacity: LIFE_SHELTER_CAPACITY,
         },
+        storehouse: {
+          cost: { ...LIFE_STOREHOUSE_COST },
+          workTicks: LIFE_STOREHOUSE_WORK_TICKS,
+          capacity: LIFE_STORAGE_CAPACITY,
+        },
+        workshop: {
+          cost: { ...LIFE_WORKSHOP_COST },
+          workTicks: LIFE_WORKSHOP_WORK_TICKS,
+        },
       },
     },
   };
@@ -647,6 +836,7 @@ export const ISLAND_LIFE_DRINK_TICKS = 15;
 export const ISLAND_LIFE_EAT_TICKS = 8;
 export const ISLAND_LIFE_COOK_TICKS = 25;
 export const ISLAND_LIFE_CRAFT_TICKS = 30;
+export const ISLAND_LIFE_WORKSHOP_CRAFT_TICKS = 20;
 export const ISLAND_LIFE_FISH_TICKS = 40;
 export const ISLAND_LIFE_GATHER_TICKS = 16;
 export const ISLAND_LIFE_WARM_TICKS = 16;
@@ -1252,7 +1442,9 @@ export type LifeEventKind =
   | "shelter"
   | "settlement"
   | "stage"
-  | "leisure";
+  | "leisure"
+  | "plant"
+  | "harvest";
 
 export interface LifeEventPayload {
   kind: LifeEventKind;
@@ -1278,6 +1470,8 @@ export interface LifeEventPayload {
   toStage?: LifeStage;
   members?: number;
   stage?: LifeStage;
+  buildingKind?: "campfire" | "shelter" | "storehouse" | "workshop";
+  count?: number;
 }
 
 export interface LifeSpeechPayload {
@@ -1377,6 +1571,7 @@ export interface LifeNpcRuntime {
   targetY: number | null;
   siteKey: string | null;
   progress: number;
+  actionStep: number;
   stuckTicks: number;
   nav: LifeMoveNavState;
   huntAttackReadyTick: number;
@@ -1422,6 +1617,15 @@ export interface LifeStatsCounters {
   speeches: number;
   shares: number;
   leisures: number;
+  deposits: number;
+  withdrawals: number;
+  storageEats: number;
+  depositedUnits: number;
+  withdrawnUnits: number;
+  cropsPlanted: number;
+  cropsHarvested: number;
+  storehousesBuilt: number;
+  workshopsBuilt: number;
   settlementFounded: number;
   settlementMerged: number;
   settlementDissolved: number;
@@ -1459,6 +1663,15 @@ function createEmptyCounters(): LifeStatsCounters {
     speeches: 0,
     shares: 0,
     leisures: 0,
+    deposits: 0,
+    withdrawals: 0,
+    storageEats: 0,
+    depositedUnits: 0,
+    withdrawnUnits: 0,
+    cropsPlanted: 0,
+    cropsHarvested: 0,
+    storehousesBuilt: 0,
+    workshopsBuilt: 0,
     settlementFounded: 0,
     settlementMerged: 0,
     settlementDissolved: 0,
@@ -1502,6 +1715,7 @@ interface LifeRuntime {
   preyReservations: Map<EntityId, EntityId>;
   talkReservations: Map<EntityId, EntityId>;
   siteReservations: Map<string, EntityId>;
+  facilityReservations: Map<string, EntityId>;
   pairTalkCooldown: Map<string, number>;
   settlementRegressTicks: Map<string, number>;
   settlementMetrics: Map<string, LifeSettlementMetrics>;
@@ -1562,6 +1776,7 @@ function createRuntimeForWorld(world: World): LifeRuntime {
       targetY: null,
       siteKey: null,
       progress: 0,
+      actionStep: 0,
       stuckTicks: 0,
       nav: createLifeMoveNavState(),
       huntAttackReadyTick: 0,
@@ -1632,17 +1847,19 @@ function createRuntimeForWorld(world: World): LifeRuntime {
   }
 
   const persistedEcology = world.getComponent(worldEid, LifeEcology);
-  const settlementMetrics = new Map<string, LifeSettlementMetrics>();
+  let settlementMetrics = new Map<string, LifeSettlementMetrics>();
+  let settlementStructureEids = new Map<string, Set<EntityId>>();
   const persistedSettlements = world.getComponent(worldEid, LifeSettlements);
   if (persistedSettlements) {
-    for (const settlement of persistedSettlements.settlements) {
-      // Recompute real member needs/tools/food from restored components rather
-      // than gating on placeholder averages until the next cadence.
-      settlementMetrics.set(
-        settlement.id,
-        computeRestoredSettlementMetrics(world, settlement),
-      );
-    }
+    // Recompute real member needs/tools/food plus owned facility/crop/storage
+    // metrics and rebuild structure ownership from restored world entities
+    // rather than trusting stale aggregates or radius fallbacks.
+    const reconciled = reconcileLifeSettlementsFromWorld(
+      world,
+      persistedSettlements.settlements,
+    );
+    settlementMetrics = reconciled.metrics;
+    settlementStructureEids = reconciled.structureEids;
   }
   const runtime: LifeRuntime = {
     worldEid,
@@ -1657,12 +1874,13 @@ function createRuntimeForWorld(world: World): LifeRuntime {
     preyReservations: new Map(),
     talkReservations: new Map(),
     siteReservations: new Map(),
+    facilityReservations: new Map(),
     pairTalkCooldown: new Map(),
     // Stage/stableTicks persist; the transient regression hysteresis window
     // intentionally resets on restore (documented behavior).
     settlementRegressTicks: new Map(),
     settlementMetrics,
-    settlementStructureEids: new Map(),
+    settlementStructureEids,
     stats:
       persistedEcology?.stats !== undefined
         ? cloneCounters(persistedEcology.stats)
@@ -1700,6 +1918,9 @@ function releaseReservations(runtime: LifeRuntime, holderEid: EntityId): void {
   }
   for (const [key, value] of runtime.siteReservations) {
     if (value === holderEid) runtime.siteReservations.delete(key);
+  }
+  for (const [key, value] of runtime.facilityReservations) {
+    if (value === holderEid) runtime.facilityReservations.delete(key);
   }
 }
 
@@ -1948,6 +2169,13 @@ function validateLifeSettlementEntry(settlement: unknown): asserts settlement is
     "litCampfires",
     "shelters",
     "shelterCapacity",
+    "storehouses",
+    "storageCapacity",
+    "storageFood",
+    "storageWood",
+    "storageStone",
+    "workshops",
+    "crops",
     "tools",
     "foodUnits",
     "stableTicks",
@@ -1961,34 +2189,80 @@ function validateLifeSettlementEntry(settlement: unknown): asserts settlement is
   if ((settlement.litCampfires as number) > (settlement.campfires as number)) {
     throw new Error(`Island life snapshot settlement ${id} has litCampfires > campfires`);
   }
+  const storehouses = settlement.storehouses as number;
+  const storageCapacity = settlement.storageCapacity as number;
+  const storageTotal =
+    (settlement.storageFood as number) +
+    (settlement.storageWood as number) +
+    (settlement.storageStone as number);
+  if (storehouses === 0) {
+    if (storageCapacity !== 0 || storageTotal !== 0) {
+      throw new Error(
+        `Island life snapshot settlement ${id} has storage without storehouses`,
+      );
+    }
+  } else if (storageCapacity <= 0) {
+    throw new Error(
+      `Island life snapshot settlement ${id} has storehouses with zero capacity`,
+    );
+  }
+  if (storageTotal > storageCapacity) {
+    throw new Error(
+      `Island life snapshot settlement ${id} stored units exceed storageCapacity`,
+    );
+  }
 }
 
-/**
- * Rebuild runtime settlement metrics from the restored world instead of
- * trusting placeholder averages until the next settlement cadence.
- */
-function computeRestoredSettlementMetrics(
-  world: World,
-  settlement: LifeSettlement,
-): LifeSettlementMetrics {
-  const members: EntityId[] = [];
-  for (const eid of world.query(LifeAgent)) {
-    if (!world.hasEntity(eid)) continue;
-    const transform = world.getTransform(eid);
-    if (!transform || transform.space !== DEFAULT_SPACE) continue;
-    const agent = world.getComponent(eid, LifeAgent);
-    if (agent?.settlementId === settlement.id) members.push(eid);
+function validateLifeStorageEntry(eid: EntityId, storage: unknown): asserts storage is LifeStorageComponent {
+  if (!isPlainObject(storage)) {
+    throw new Error(`Island life snapshot LifeStorage ${eid} is not a plain object`);
   }
-  const base = computeLifeSettlementMemberMetrics(world, members);
-  const structures = settlement.campfires + settlement.shelters;
-  return {
-    ...base,
-    campfires: settlement.campfires,
-    litCampfires: settlement.litCampfires,
-    shelters: settlement.shelters,
-    shelterCapacity: settlement.shelterCapacity,
-    structures,
-  };
+  if (!isNonNegativeSafeInteger(storage.capacity) || storage.capacity <= 0) {
+    throw new Error(`Island life snapshot LifeStorage ${eid} has an invalid capacity`);
+  }
+  if (!isPlainObject(storage.stock)) {
+    throw new Error(`Island life snapshot LifeStorage ${eid} has an invalid stock`);
+  }
+  const stock = storage.stock;
+  let total = 0;
+  for (const key of Object.keys(stock)) {
+    if (!isLifeStorageItemId(key)) {
+      throw new Error(`Island life snapshot LifeStorage ${eid} has unknown stock item ${key}`);
+    }
+  }
+  for (const itemId of LIFE_STORAGE_ITEM_IDS) {
+    const value = stock[itemId];
+    if (!isNonNegativeSafeInteger(value)) {
+      throw new Error(
+        `Island life snapshot LifeStorage ${eid} has an invalid ${itemId} count`,
+      );
+    }
+    total += value;
+  }
+  if (total > storage.capacity) {
+    throw new Error(
+      `Island life snapshot LifeStorage ${eid} stock total ${total} exceeds capacity ${storage.capacity}`,
+    );
+  }
+}
+
+function validateRestoredLifeStorage(world: World): void {
+  for (const eid of world.query(LifeStorage)) {
+    if (!world.hasEntity(eid)) continue;
+    if (world.getKind(eid) !== "storehouse") {
+      throw new Error(
+        `Island life snapshot LifeStorage ${eid} must belong to a storehouse`,
+      );
+    }
+    validateLifeStorageEntry(eid, world.getComponent(eid, LifeStorage));
+  }
+  for (const eid of world.findByKind("storehouse")) {
+    if (!world.hasEntity(eid)) continue;
+    if (!world.hasComponent(eid, LifeStorage)) {
+      throw new Error(`Island life snapshot storehouse ${eid} is missing LifeStorage`);
+    }
+    validateLifeStorageEntry(eid, world.getComponent(eid, LifeStorage));
+  }
 }
 
 function validateRestoredLifeAgents(
@@ -2102,7 +2376,16 @@ export function restoreIslandLifeState(world: World, state: unknown): void {
       `Island life snapshot nextId ${settlements.nextId} must be greater than max settlement id ${maxNumericId}`,
     );
   }
+  validateRestoredLifeStorage(world);
   validateRestoredLifeAgents(world, settlementIds);
+  const reconciled = reconcileRestoredLifeSettlements(world, worldEid);
+  if (reconciled !== null) {
+    world.setComponent(worldEid, LifeSettlements, {
+      settlements: reconciled.settlements,
+      nextId: settlements.nextId,
+    });
+  }
+  runtimeByWorld.delete(world);
 }
 
 export function advanceIslandLifeOffline(world: World, context: OfflineAdvanceContext): void {
@@ -3476,11 +3759,12 @@ const LIFE_FOOD_ITEM_IDS: ReadonlySet<string> = new Set([
 
 interface LifeStructureInfo {
   eid: EntityId;
-  kind: "campfire" | "shelter";
+  kind: "campfire" | "shelter" | "storehouse" | "workshop";
   x: number;
   y: number;
   lit: boolean;
   capacity: number;
+  storage: LifeStorageComponent | null;
 }
 
 interface LifeStructureCluster {
@@ -3504,6 +3788,13 @@ export function lifeSettlementMetricsFromSaved(settlement: LifeSettlement): Life
     litCampfires: settlement.litCampfires,
     shelters: settlement.shelters,
     shelterCapacity: settlement.shelterCapacity,
+    storehouses: settlement.storehouses,
+    storageCapacity: settlement.storageCapacity,
+    storageFood: settlement.storageFood,
+    storageWood: settlement.storageWood,
+    storageStone: settlement.storageStone,
+    workshops: settlement.workshops,
+    crops: settlement.crops,
     tools: settlement.tools,
     foodUnits: settlement.foodUnits,
     foodDays:
@@ -3517,7 +3808,11 @@ export function lifeSettlementMetricsFromSaved(settlement: LifeSettlement): Life
     avgWarmth: 100,
     avgHealth: 100,
     criticalNeeds: 0,
-    structures: settlement.campfires + settlement.shelters,
+    structures:
+      settlement.campfires +
+      settlement.shelters +
+      settlement.storehouses +
+      settlement.workshops,
   };
 }
 
@@ -3526,6 +3821,8 @@ function collectLifeStructures(world: World): LifeStructureInfo[] {
   const eids: EntityId[] = [];
   for (const eid of world.findByKind("campfire")) eids.push(eid);
   for (const eid of world.findByKind("shelter")) eids.push(eid);
+  for (const eid of world.findByKind("storehouse")) eids.push(eid);
+  for (const eid of world.findByKind("workshop")) eids.push(eid);
   eids.sort((a, b) => a - b);
   for (const eid of eids) {
     const transform = world.getTransform(eid);
@@ -3540,6 +3837,7 @@ function collectLifeStructures(world: World): LifeStructureInfo[] {
         y: transform.y,
         lit: fire?.lit === true,
         capacity: 0,
+        storage: null,
       });
     } else if (kind === "shelter") {
       const shelter = world.getComponent(eid, LifeShelter);
@@ -3550,6 +3848,28 @@ function collectLifeStructures(world: World): LifeStructureInfo[] {
         y: transform.y,
         lit: false,
         capacity: shelter?.capacity ?? LIFE_SHELTER_CAPACITY,
+        storage: null,
+      });
+    } else if (kind === "storehouse") {
+      const storage = world.getComponent(eid, LifeStorage);
+      out.push({
+        eid,
+        kind: "storehouse",
+        x: transform.x,
+        y: transform.y,
+        lit: false,
+        capacity: 0,
+        storage: storage !== undefined ? { capacity: storage.capacity, stock: { ...storage.stock } } : null,
+      });
+    } else if (kind === "workshop") {
+      out.push({
+        eid,
+        kind: "workshop",
+        x: transform.x,
+        y: transform.y,
+        lit: false,
+        capacity: 0,
+        storage: null,
       });
     }
   }
@@ -3740,32 +4060,306 @@ function computeLifeSettlementMemberMetrics(
   };
 }
 
-function computeLifeSettlementMetrics(
+interface LifeSettlementCropCenter {
+  id: string;
+  x: number;
+  y: number;
+}
+
+/**
+ * A crop belongs to the nearest settlement center when that center is within
+ * LIFE_SETTLEMENT_CROP_RADIUS; ties resolve deterministically by settlement
+ * id so two nearby settlements never both claim the same plot.
+ */
+function settlementCropOwnerId(
+  centers: readonly LifeSettlementCropCenter[],
+  x: number,
+  y: number,
+): string | null {
+  let bestId: string | null = null;
+  let bestDist = Infinity;
+  let tied = false;
+  for (const center of centers) {
+    const dist = Math.hypot(x - center.x, y - center.y);
+    if (bestId === null || dist < bestDist - 1e-9) {
+      bestId = center.id;
+      bestDist = dist;
+      tied = false;
+    } else if (Math.abs(dist - bestDist) <= 1e-9) {
+      tied = true;
+    }
+  }
+  if (bestId === null || tied || bestDist > LIFE_SETTLEMENT_CROP_RADIUS) return null;
+  return bestId;
+}
+
+function countOwnedCropsForSettlement(
   world: World,
-  members: readonly EntityId[],
+  centers: readonly LifeSettlementCropCenter[],
+  settlement: LifeSettlementCropCenter,
+): { total: number; ready: number } {
+  let total = 0;
+  let ready = 0;
+  for (const eid of world.findByKind("crop")) {
+    if (!world.hasEntity(eid)) continue;
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    if (settlementCropOwnerId(centers, transform.x, transform.y) !== settlement.id) continue;
+    total += 1;
+    if (world.getComponent(eid, Crop)?.ready === true) ready += 1;
+  }
+  return { total, ready };
+}
+
+interface LifeStructureSummary {
+  campfires: number;
+  litCampfires: number;
+  shelters: number;
+  shelterCapacity: number;
+  storehouses: number;
+  storageCapacity: number;
+  storageFood: number;
+  storageWood: number;
+  storageStone: number;
+  workshops: number;
+}
+
+function summarizeLifeStructures(
   structures: readonly LifeStructureInfo[],
-): LifeSettlementMetrics {
+): LifeStructureSummary {
   let campfires = 0;
   let litCampfires = 0;
   let shelters = 0;
   let shelterCapacity = 0;
+  let storehouses = 0;
+  let storageCapacity = 0;
+  let storageFood = 0;
+  let storageWood = 0;
+  let storageStone = 0;
+  let workshops = 0;
   for (const structure of structures) {
     if (structure.kind === "campfire") {
       campfires += 1;
       if (structure.lit) litCampfires += 1;
-    } else {
+    } else if (structure.kind === "shelter") {
       shelters += 1;
       shelterCapacity += structure.capacity;
+    } else if (structure.kind === "storehouse") {
+      storehouses += 1;
+      if (structure.storage) {
+        storageCapacity += structure.storage.capacity;
+        storageFood += lifeStorageFoodTotal(structure.storage);
+        storageWood += structure.storage.stock.wood;
+        storageStone += structure.storage.stock.stone;
+      }
+    } else {
+      workshops += 1;
     }
   }
   return {
-    ...computeLifeSettlementMemberMetrics(world, members),
     campfires,
     litCampfires,
     shelters,
     shelterCapacity,
-    structures: campfires + shelters,
+    storehouses,
+    storageCapacity,
+    storageFood,
+    storageWood,
+    storageStone,
+    workshops,
   };
+}
+
+function computeLifeSettlementMetrics(
+  world: World,
+  members: readonly EntityId[],
+  structures: readonly LifeStructureInfo[],
+  crops: number,
+): LifeSettlementMetrics {
+  const structureSummary = summarizeLifeStructures(structures);
+  const memberMetrics = computeLifeSettlementMemberMetrics(world, members);
+  const foodUnits = memberMetrics.foodUnits + structureSummary.storageFood;
+  const foodDays =
+    Math.round(
+      (foodUnits /
+        Math.max(1, memberMetrics.members * LIFE_SETTLEMENT_FOOD_UNITS_PER_MEMBER_DAY)) *
+        100,
+    ) / 100;
+  return {
+    ...memberMetrics,
+    ...structureSummary,
+    foodUnits,
+    foodDays,
+    crops,
+    structures:
+      structureSummary.campfires +
+      structureSummary.shelters +
+      structureSummary.storehouses +
+      structureSummary.workshops,
+  };
+}
+
+interface LifeSettlementReconciliation {
+  structureEids: Map<string, Set<EntityId>>;
+  metrics: Map<string, LifeSettlementMetrics>;
+  settlements: LifeSettlement[];
+}
+
+/**
+ * Deterministically rebuild facility ownership, storage/facility/crop metrics
+ * and recomputed settlement aggregate fields from the live world. Used both
+ * before the first cadence after restore and when reconciling restored
+ * snapshots so stale saved aggregates never leak between settlements.
+ */
+function reconcileLifeSettlementsFromWorld(
+  world: World,
+  persistedSettlements: readonly LifeSettlement[],
+): LifeSettlementReconciliation {
+  const structures = collectLifeStructures(world);
+  const clusters = clusterLifeStructures(structures);
+  const structureByEid = new Map<EntityId, LifeStructureInfo>();
+  for (const structure of structures) structureByEid.set(structure.eid, structure);
+  const structureEids = new Map<string, Set<EntityId>>();
+  for (const settlement of persistedSettlements) {
+    structureEids.set(settlement.id, new Set<EntityId>());
+  }
+  const assignedClusters = new Set<number>();
+  for (let i = 0; i < clusters.length; i += 1) {
+    const cluster = clusters[i]!;
+    const matches: LifeSettlement[] = [];
+    for (const settlement of persistedSettlements) {
+      if (
+        settlement.campfires +
+          settlement.shelters +
+          settlement.storehouses +
+          settlement.workshops <=
+        0
+      ) {
+        continue;
+      }
+      const dist = Math.hypot(cluster.x - settlement.x, cluster.y - settlement.y);
+      if (dist > LIFE_SETTLEMENT_MATCH_RADIUS) continue;
+      matches.push(settlement);
+    }
+    if (matches.length === 0) continue;
+    if (matches.length === 1) {
+      const owned = structureEids.get(matches[0]!.id)!;
+      for (const structure of cluster.structures) owned.add(structure.eid);
+    } else {
+      // A cluster can span multiple persisted settlements (e.g. snapshot saved
+      // after a bridge structure triggered a pending merge). Keep each old id
+      // attached to its nearest structures so the next cadence performs the
+      // normal merge + absorbedId event instead of creating a zero-structure ghost.
+      matches.sort((a, b) => compareSettlementIds(a.id, b.id));
+      for (const structure of cluster.structures) {
+        let bestSettlement: LifeSettlement = matches[0]!;
+        let bestDist = Infinity;
+        for (const settlement of matches) {
+          const dist = Math.hypot(structure.x - settlement.x, structure.y - settlement.y);
+          if (
+            dist < bestDist - 1e-9 ||
+            (Math.abs(dist - bestDist) <= 1e-9 &&
+              compareSettlementIds(settlement.id, bestSettlement.id) < 0)
+          ) {
+            bestSettlement = settlement;
+            bestDist = dist;
+          }
+        }
+        structureEids.get(bestSettlement.id)!.add(structure.eid);
+      }
+    }
+    assignedClusters.add(i);
+  }
+  // Stale/tampered saved facility counts can be zero even though the cluster
+  // still exists; attach such leftover clusters to the nearest still-unowned
+  // persisted settlement so restored aggregates recompute from real entities.
+  for (let i = 0; i < clusters.length; i += 1) {
+    if (assignedClusters.has(i)) continue;
+    const cluster = clusters[i]!;
+    let best: LifeSettlement | null = null;
+    let bestDist = Infinity;
+    for (const settlement of persistedSettlements) {
+      if (structureEids.get(settlement.id)!.size > 0) continue;
+      const dist = Math.hypot(cluster.x - settlement.x, cluster.y - settlement.y);
+      if (dist > LIFE_SETTLEMENT_MATCH_RADIUS) continue;
+      if (
+        best === null ||
+        dist < bestDist - 1e-9 ||
+        (Math.abs(dist - bestDist) <= 1e-9 &&
+          compareSettlementIds(settlement.id, best.id) < 0)
+      ) {
+        best = settlement;
+        bestDist = dist;
+      }
+    }
+    if (best === null) continue;
+    const owned = structureEids.get(best.id)!;
+    for (const structure of cluster.structures) owned.add(structure.eid);
+  }
+  const centers: LifeSettlementCropCenter[] = persistedSettlements.map((settlement) => ({
+    id: settlement.id,
+    x: settlement.x,
+    y: settlement.y,
+  }));
+  const membersBySettlement = new Map<string, EntityId[]>();
+  for (const settlement of persistedSettlements) {
+    membersBySettlement.set(settlement.id, []);
+  }
+  for (const eid of world.query(LifeAgent)) {
+    if (!world.hasEntity(eid)) continue;
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    const agent = world.getComponent(eid, LifeAgent);
+    if (typeof agent?.settlementId !== "string") continue;
+    membersBySettlement.get(agent.settlementId)?.push(eid);
+  }
+  const metrics = new Map<string, LifeSettlementMetrics>();
+  const updatedSettlements: LifeSettlement[] = [];
+  for (const settlement of persistedSettlements) {
+    const ownedEids = structureEids.get(settlement.id)!;
+    const ownedStructures: LifeStructureInfo[] = [];
+    for (const eid of ownedEids) {
+      const info = structureByEid.get(eid);
+      if (info !== undefined) ownedStructures.push(info);
+    }
+    const crops = countOwnedCropsForSettlement(world, centers, {
+      id: settlement.id,
+      x: settlement.x,
+      y: settlement.y,
+    }).total;
+    const computed = computeLifeSettlementMetrics(
+      world,
+      membersBySettlement.get(settlement.id) ?? [],
+      ownedStructures,
+      crops,
+    );
+    metrics.set(settlement.id, computed);
+    updatedSettlements.push({
+      ...settlement,
+      campfires: computed.campfires,
+      litCampfires: computed.litCampfires,
+      shelters: computed.shelters,
+      shelterCapacity: computed.shelterCapacity,
+      storehouses: computed.storehouses,
+      storageCapacity: computed.storageCapacity,
+      storageFood: computed.storageFood,
+      storageWood: computed.storageWood,
+      storageStone: computed.storageStone,
+      workshops: computed.workshops,
+      crops: computed.crops,
+      foodUnits: computed.foodUnits,
+    });
+  }
+  return { structureEids, metrics, settlements: updatedSettlements };
+}
+
+function reconcileRestoredLifeSettlements(
+  world: World,
+  worldEid: EntityId,
+): LifeSettlementReconciliation | null {
+  const component = world.getComponent(worldEid, LifeSettlements);
+  if (!component) return null;
+  return reconcileLifeSettlementsFromWorld(world, component.settlements);
 }
 
 interface LifeSettlementCandidate {
@@ -3856,7 +4450,12 @@ function updateLifeSettlements(ctx: GameContext, runtime: LifeRuntime): void {
     if (matchedOldIds.has(old.id)) continue;
     // A structure-less settlement must never claim a live structure cluster
     // through the center fallback; it remains a regressing candidate below.
-    if (old.campfires + old.shelters <= 0) continue;
+    if (
+      old.campfires + old.shelters + old.storehouses + old.workshops <=
+      0
+    ) {
+      continue;
+    }
     let bestCluster = -1;
     let bestDist = Infinity;
     for (let i = 0; i < clusters.length; i += 1) {
@@ -3975,8 +4574,25 @@ function updateLifeSettlements(ctx: GameContext, runtime: LifeRuntime): void {
   const finalSettlementById = new Map<string, LifeSettlement>();
   const metricsUpdates = new Map<string, LifeSettlementMetrics>();
   const persistedCandidates: LifeSettlementCandidate[] = [];
+  const candidateCropCenters: LifeSettlementCropCenter[] = candidates.map(
+    (candidate) => ({
+      id: candidate.tempId,
+      x: candidate.x,
+      y: candidate.y,
+    }),
+  );
   for (const candidate of candidates) {
-    const metrics = computeLifeSettlementMetrics(world, candidate.members, candidate.structures);
+    const cropCount = countOwnedCropsForSettlement(
+      world,
+      candidateCropCenters,
+      { id: candidate.tempId, x: candidate.x, y: candidate.y },
+    ).total;
+    const metrics = computeLifeSettlementMetrics(
+      world,
+      candidate.members,
+      candidate.structures,
+      cropCount,
+    );
     candidate.metrics = metrics;
     if (candidate.isNew) {
       const id = `settlement-${nextId.value}`;
@@ -3999,6 +4615,13 @@ function updateLifeSettlements(ctx: GameContext, runtime: LifeRuntime): void {
         litCampfires: metrics.litCampfires,
         shelters: metrics.shelters,
         shelterCapacity: metrics.shelterCapacity,
+        storehouses: metrics.storehouses,
+        storageCapacity: metrics.storageCapacity,
+        storageFood: metrics.storageFood,
+        storageWood: metrics.storageWood,
+        storageStone: metrics.storageStone,
+        workshops: metrics.workshops,
+        crops: metrics.crops,
         tools: metrics.tools,
         foodUnits: metrics.foodUnits,
         stableTicks: evaluation.stableTicks,
@@ -4045,6 +4668,13 @@ function updateLifeSettlements(ctx: GameContext, runtime: LifeRuntime): void {
         litCampfires: metrics.litCampfires,
         shelters: metrics.shelters,
         shelterCapacity: metrics.shelterCapacity,
+        storehouses: metrics.storehouses,
+        storageCapacity: metrics.storageCapacity,
+        storageFood: metrics.storageFood,
+        storageWood: metrics.storageWood,
+        storageStone: metrics.storageStone,
+        workshops: metrics.workshops,
+        crops: metrics.crops,
         tools: metrics.tools,
         foodUnits: metrics.foodUnits,
         stableTicks: evaluation.stableTicks,
@@ -4190,6 +4820,227 @@ function settlementForAgent(
     settlement: getPersistedSettlement(world, runtime, agent.settlementId),
     metrics: runtime.settlementMetrics.get(agent.settlementId),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Settlement facilities, shared storage and farming helpers
+// ---------------------------------------------------------------------------
+
+/** Camp+ targets one storehouse per settlement; survival builds none. */
+export function lifeSettlementStorehouseTarget(stage: LifeStage): number {
+  return stage === "survival" ? 0 : 1;
+}
+
+/** Village/town target one workshop per settlement. */
+export function lifeSettlementWorkshopTarget(stage: LifeStage): number {
+  return stage === "village" || stage === "town" ? 1 : 0;
+}
+
+/** Village/town target max(1, ceil(members / LIFE_CROPS_PER_MEMBERS)) crops. */
+export function lifeSettlementCropTarget(stage: LifeStage, members: number): number {
+  if (stage !== "village" && stage !== "town") return 0;
+  return Math.max(1, Math.ceil(Math.max(0, members) / LIFE_CROPS_PER_MEMBERS));
+}
+
+interface LifeStorehouseInfo {
+  eid: EntityId;
+  x: number;
+  y: number;
+  storage: LifeStorageComponent;
+}
+
+function getPersistedSettlementCenters(
+  world: World,
+  runtime: LifeRuntime,
+): LifeSettlementCropCenter[] {
+  const component = world.getComponent(runtime.worldEid, LifeSettlements);
+  if (!component) return [];
+  return component.settlements.map((settlement) => ({
+    id: settlement.id,
+    x: settlement.x,
+    y: settlement.y,
+  }));
+}
+
+/**
+ * Storehouses belonging to the agent's own settlement (tracked structure ids
+ * only; restored worlds rebuild ownership before the first cadence).
+ * Sorted nearest-first, deterministic by eid.
+ */
+function listOwnSettlementStorehouses(
+  world: World,
+  runtime: LifeRuntime,
+  agent: LifeAgentComponent,
+  x: number,
+  y: number,
+): LifeStorehouseInfo[] {
+  if (typeof agent.settlementId !== "string") return [];
+  const ownEids = runtime.settlementStructureEids.get(agent.settlementId);
+  if (ownEids === undefined || ownEids.size === 0) return [];
+  const out: LifeStorehouseInfo[] = [];
+  for (const eid of ownEids) {
+    if (!world.hasEntity(eid) || world.getKind(eid) !== "storehouse") continue;
+    const transform = world.getTransform(eid);
+    const storage = world.getComponent(eid, LifeStorage);
+    if (!transform || transform.space !== DEFAULT_SPACE || !storage) continue;
+    out.push({
+      eid,
+      x: transform.x,
+      y: transform.y,
+      storage: { capacity: storage.capacity, stock: { ...storage.stock } },
+    });
+  }
+  out.sort(
+    (a, b) =>
+      Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y) || a.eid - b.eid,
+  );
+  return out;
+}
+
+function isOwnSettlementStorehouse(
+  world: World,
+  runtime: LifeRuntime,
+  agent: LifeAgentComponent,
+  eid: EntityId,
+): boolean {
+  if (typeof agent.settlementId !== "string") return false;
+  const ownEids = runtime.settlementStructureEids.get(agent.settlementId);
+  if (ownEids === undefined || !ownEids.has(eid)) return false;
+  if (!world.hasEntity(eid) || world.getKind(eid) !== "storehouse") return false;
+  return world.getComponent(eid, LifeStorage) !== undefined;
+}
+
+function findOwnSettlementStorehouse(
+  world: World,
+  runtime: LifeRuntime,
+  agent: LifeAgentComponent,
+  x: number,
+  y: number,
+  accept: (storage: LifeStorageComponent) => boolean,
+): LifeStorehouseInfo | null {
+  for (const info of listOwnSettlementStorehouses(world, runtime, agent, x, y)) {
+    if (accept(info.storage)) return info;
+  }
+  return null;
+}
+
+function tagSettlementStructure(
+  runtime: LifeRuntime,
+  settlementId: string | null,
+  eid: EntityId,
+): void {
+  if (typeof settlementId !== "string") return;
+  let set = runtime.settlementStructureEids.get(settlementId);
+  if (!set) {
+    set = new Set<EntityId>();
+    runtime.settlementStructureEids.set(settlementId, set);
+  }
+  set.add(eid);
+}
+
+/** Live count of a settlement's facilities (own tracked structure ids only). */
+function liveSettlementFacilityCount(
+  world: World,
+  runtime: LifeRuntime,
+  agent: LifeAgentComponent,
+  kind: "storehouse" | "workshop",
+): number {
+  if (typeof agent.settlementId !== "string") return 0;
+  const ownEids = runtime.settlementStructureEids.get(agent.settlementId);
+  if (ownEids === undefined) return 0;
+  let count = 0;
+  for (const eid of ownEids) {
+    if (world.hasEntity(eid) && world.getKind(eid) === kind) count += 1;
+  }
+  return count;
+}
+
+function countSidebarSettlementCrops(
+  world: World,
+  runtime: LifeRuntime,
+  agent: LifeAgentComponent,
+): { total: number; ready: number; center: Vec2 | null } {
+  if (typeof agent.settlementId !== "string") {
+    return { total: 0, ready: 0, center: null };
+  }
+  const settlement = getPersistedSettlement(world, runtime, agent.settlementId);
+  if (!settlement) return { total: 0, ready: 0, center: null };
+  const centers = getPersistedSettlementCenters(world, runtime);
+  const counts = countOwnedCropsForSettlement(world, centers, settlement);
+  return { total: counts.total, ready: counts.ready, center: { x: settlement.x, y: settlement.y } };
+}
+
+function findNearestReadyOwnCrop(
+  world: World,
+  runtime: LifeRuntime,
+  agent: LifeAgentComponent,
+  x: number,
+  y: number,
+): { eid: EntityId; x: number; y: number } | null {
+  if (typeof agent.settlementId !== "string") return null;
+  const settlement = getPersistedSettlement(world, runtime, agent.settlementId);
+  if (!settlement) return null;
+  const centers = getPersistedSettlementCenters(world, runtime);
+  let best: { eid: EntityId; x: number; y: number } | null = null;
+  let bestDist = Infinity;
+  for (const eid of world.findByKind("crop")) {
+    if (!world.hasEntity(eid)) continue;
+    const crop = world.getComponent(eid, Crop);
+    const transform = world.getTransform(eid);
+    if (!crop || !crop.ready || !transform || transform.space !== DEFAULT_SPACE) continue;
+    if (settlementCropOwnerId(centers, transform.x, transform.y) !== settlement.id) continue;
+    const dist = Math.hypot(transform.x - x, transform.y - y);
+    if (
+      dist < bestDist - 1e-9 ||
+      (Math.abs(dist - bestDist) <= 1e-9 &&
+        (best === null || eid < best.eid))
+    ) {
+      bestDist = dist;
+      best = { eid, x: transform.x, y: transform.y };
+    }
+  }
+  return best;
+}
+
+export function withdrawStorageItemToInventory(
+  world: World,
+  eid: EntityId,
+  storehouseEid: EntityId,
+  itemId: LifeStorageItemId,
+  count: number,
+  tick: number,
+): boolean {
+  const storage = world.getComponent(storehouseEid, LifeStorage);
+  if (!storage) return false;
+  const nextStorage = lifeStorageRemoveItem(storage, itemId, count);
+  if (!nextStorage) return false;
+  const inv = getInventory(world, eid);
+  const nextInv = addLifeItem(world, eid, inv, itemId, count, tick);
+  if (!nextInv) return false;
+  world.setComponent(storehouseEid, LifeStorage, nextStorage);
+  world.setComponent(eid, Inventory, nextInv);
+  return true;
+}
+
+export function depositInventoryItemToStorage(
+  world: World,
+  eid: EntityId,
+  storehouseEid: EntityId,
+  itemId: LifeStorageItemId,
+  count: number,
+): boolean {
+  if (count <= 0) return false;
+  const storage = world.getComponent(storehouseEid, LifeStorage);
+  if (!storage) return false;
+  const nextStorage = lifeStorageAddItem(storage, itemId, count);
+  if (!nextStorage) return false;
+  const inv = getInventory(world, eid);
+  if (countItem(inv, itemId) < count) return false;
+  const nextInv = removeItem(inv, itemId, count);
+  if (!nextInv) return false;
+  world.setComponent(storehouseEid, LifeStorage, nextStorage);
+  world.setComponent(eid, Inventory, nextInv);
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -4566,6 +5417,74 @@ function chooseBuildSite(
   return null;
 }
 
+function isCropSiteBlocked(world: World, x: number, y: number): boolean {
+  for (const eid of world.queryRadius(DEFAULT_SPACE, x, y, 1.0)) {
+    const kind = world.getKind(eid);
+    if (
+      kind === "villager" ||
+      kind === "player" ||
+      kind === "trader" ||
+      kind === "rabbit" ||
+      kind === "boar" ||
+      kind === "wolf"
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** Deterministic crop plot in a safe ring near the settlement center. */
+function chooseCropSite(
+  world: World,
+  runtime: LifeRuntime,
+  holderEid: EntityId,
+  settlement: LifeSettlement,
+  centers: readonly LifeSettlementCropCenter[],
+): { x: number; y: number; key: string } | null {
+  const map = runtime.map;
+  const candidates: Array<{ x: number; y: number; d2: number }> = [];
+  const center: Vec2 = { x: settlement.x, y: settlement.y };
+  const baseTx = Math.floor(center.x);
+  const baseTy = Math.floor(center.y);
+  const minSq = LIFE_SETTLEMENT_BUILD_RING_MIN * LIFE_SETTLEMENT_BUILD_RING_MIN;
+  const maxSq = LIFE_CROP_RING_MAX * LIFE_CROP_RING_MAX;
+  const span = Math.ceil(LIFE_CROP_RING_MAX) + 1;
+  for (let dy = -span; dy <= span; dy += 1) {
+    for (let dx = -span; dx <= span; dx += 1) {
+      const tx = baseTx + dx;
+      const ty = baseTy + dy;
+      if (tx < 1 || ty < 1 || tx >= map.width - 1 || ty >= map.height - 1) continue;
+      const tile = tileAt(map, tx, ty);
+      if (tile === TILE_WATER) continue;
+      if (isTideFloodableTile(tx, ty, tile)) continue;
+      const cx = tx + 0.5;
+      const cy = ty + 0.5;
+      if (!isPositionWalkable(map, cx, cy, PLAYER_RADIUS)) continue;
+      if (!isPositionSafeFromTide(map, cx, cy, PLAYER_RADIUS)) continue;
+      const dxc = cx - center.x;
+      const dyc = cy - center.y;
+      const d2 = dxc * dxc + dyc * dyc;
+      if (d2 < minSq || d2 > maxSq) continue;
+      // Never plant in another settlement's nearest area (or a contested tie).
+      if (settlementCropOwnerId(centers, cx, cy) !== settlement.id) continue;
+      candidates.push({ x: cx, y: cy, d2 });
+    }
+  }
+  candidates.sort((a, b) => a.d2 - b.d2 || a.y - b.y || a.x - b.x);
+  for (const candidate of candidates) {
+    const key = `${Math.floor(candidate.x)},${Math.floor(candidate.y)}`;
+    const reserved = runtime.siteReservations.get(key);
+    if (reserved !== undefined && reserved !== holderEid) continue;
+    if (hasNearbySiteReservation(runtime, holderEid, candidate.x, candidate.y, 1.05)) continue;
+    if (isCropSiteBlocked(world, candidate.x, candidate.y)) continue;
+    runtime.siteReservations.set(key, holderEid);
+    return { x: candidate.x, y: candidate.y, key };
+  }
+  return null;
+}
+
 /** Pure copy of an inventory with rotten stacks removed (frees slots). */
 function inventoryWithoutRotten(inv: InventoryComponent): {
   inventory: InventoryComponent;
@@ -4619,9 +5538,16 @@ function chooseCarriedFood(inv: InventoryComponent): string | null {
 }
 
 function isEmergencyFoodPlan(state: LifeNpcRuntime): boolean {
+  if (state.currentGoal !== "eat" || state.plan === null) return false;
+  if (state.plan.length === 1 && state.plan[0] === "eat_from_storage") return true;
+  if (
+    state.plan.length === 2 &&
+    state.plan[0] === "harvest_crop" &&
+    state.plan[1] === "eat_berries"
+  ) {
+    return true;
+  }
   return (
-    state.currentGoal === "eat" &&
-    state.plan !== null &&
     state.plan.length === 2 &&
     state.plan[1] === "eat" &&
     (state.plan[0] === "gather_berries" ||
@@ -4653,6 +5579,44 @@ function chooseEmergencyFoodPlan(
   const penalized = (actionId: string): boolean =>
     (state.actionPenalties.get(actionId) ?? 0) > tick;
   const candidates: Array<{ ids: string[]; actionId: string; cost: number }> = [];
+  const agent = world.getComponent(state.eid, LifeAgent);
+  const emergencySettlement = agent
+    ? getPersistedSettlement(world, runtime, agent.settlementId)
+    : undefined;
+  if (
+    agent &&
+    emergencySettlement !== undefined &&
+    emergencySettlement.stage !== "survival" &&
+    typeof agent.settlementId === "string"
+  ) {
+    const storehouse = findOwnSettlementStorehouse(
+      world,
+      runtime,
+      agent,
+      x,
+      y,
+      (storage) => lifeStorageFoodTotal(storage) > 0,
+    );
+    if (storehouse) {
+      const dist = Math.hypot(storehouse.x - x, storehouse.y - y);
+      candidates.push({
+        ids: ["eat_from_storage"],
+        actionId: "eat_from_storage",
+        cost: dist / stepPerTick + LIFE_STORAGE_EAT_TICKS + 2,
+      });
+    }
+    if (agent.stage === "village" || agent.stage === "town") {
+      const crop = findNearestReadyOwnCrop(world, runtime, agent, x, y);
+      if (crop) {
+        const dist = Math.hypot(crop.x - x, crop.y - y);
+        candidates.push({
+          ids: ["harvest_crop", "eat_berries"],
+          actionId: "harvest_crop",
+          cost: dist / stepPerTick + LIFE_HARVEST_TICKS + 8,
+        });
+      }
+    }
+  }
   const berry = findNearestResource(runtime, world, state.eid, ["berry_bush"], x, y);
   if (berry) {
     const dist = Math.hypot(berry.x - x, berry.y - y);
@@ -4808,12 +5772,23 @@ export function lifeStageDialogueLines(stage: LifeStage): string[] {
       "营地的火不能断，大家轮着添点柴。",
       "棚子搭起来就安稳多了，再多搭几个。",
       "打到的吃的分一分，谁也别饿着。",
+      "有了仓库，多余的粮和木石就存起来。",
+    ];
+  }
+  if (stage === "village") {
+    return [
+      "村里现在热闹了，晚上去火边坐坐。",
+      "邻里之间互相照应，日子越过越稳。",
+      "忙完了就去棚子边歇会儿，聊聊天。",
+      "田里的浆果熟了记得收，仓库里也存着粮。",
     ];
   }
   return [
     "村里现在热闹了，晚上去火边坐坐。",
     "邻里之间互相照应，日子越过越稳。",
     "忙完了就去棚子边歇会儿，聊聊天。",
+    "田里的浆果熟了记得收，仓库里也存着粮。",
+    "工坊里做工具省力，缺材料就去仓库取。",
   ];
 }
 
@@ -4862,6 +5837,15 @@ function buildDialogueText(
   } else if (worldCampfireCount(ctx.world) > 0) {
     lines.push("火边暖和，大家一起烤点东西吃吧。");
   }
+  if (worldKindCount(ctx.world, "storehouse") > 0) {
+    lines.push("仓库里存着大家攒下的粮食和木石，缺了就去取。");
+  }
+  if (worldKindCount(ctx.world, "workshop") > 0) {
+    lines.push("有了工坊，做工具省力多了。");
+  }
+  if (worldKindCount(ctx.world, "crop") > 0) {
+    lines.push("田里的浆果长势不错，熟了记得去收。");
+  }
   if (worldWolfCount(ctx.world) > 0) {
     lines.push("林子里有狼叫，走路小心些。");
   }
@@ -4887,6 +5871,15 @@ function worldCampfireCount(world: World): number {
 function worldShelterCount(world: World): number {
   let count = 0;
   for (const eid of world.findByKind("shelter")) {
+    const transform = world.getTransform(eid);
+    if (transform?.space === DEFAULT_SPACE) count += 1;
+  }
+  return count;
+}
+
+function worldKindCount(world: World, kind: string): number {
+  let count = 0;
+  for (const eid of world.findByKind(kind)) {
     const transform = world.getTransform(eid);
     if (transform?.space === DEFAULT_SPACE) count += 1;
   }
@@ -5074,9 +6067,13 @@ const GOAL_ORDER: Readonly<Record<string, number>> = {
   rest: 3,
   socialize: 4,
   shelter: 5,
-  heal: 6,
-  leisure: 7,
-  idle: 8,
+  build_storehouse: 6,
+  build_workshop: 6,
+  farm: 7,
+  stockpile: 8,
+  heal: 9,
+  leisure: 10,
+  idle: 11,
 };
 
 export interface LifeUtilityContext {
@@ -5100,6 +6097,18 @@ export interface LifeUtilityContext {
   fireNeeded: boolean;
   leisureReady: boolean;
   settlementCriticalNeeds: number;
+  /** Settlement needs its first storehouse (camp+). */
+  storehouseNeeded?: boolean;
+  /** Settlement needs its first workshop (village/town). */
+  workshopNeeded?: boolean;
+  /** Settlement has fewer planted crops than its village/town target. */
+  farmNeeded?: boolean;
+  /** Camp+ storehouse has capacity and the NPC carries surplus above reserves. */
+  stockpileReady?: boolean;
+  /** Deterministic 0..1 per-islander preference split between farming and workshop. */
+  workPreference?: number;
+  /** Current count of own-settlement crops (0 triggers mild farm urgency). */
+  settlementCrops?: number;
 }
 
 export interface LifeUtilityScore {
@@ -5215,6 +6224,52 @@ export function computeLifeGoalScores(input: LifeUtilityContext): LifeUtilitySco
     (agent.warmth < 45 || env.weather === "rain" || env.weather === "storm")
   ) {
     scores.push({ goal: "shelter", score: 14 + traits.diligence * 8 });
+  }
+  const safeForFacility =
+    agent.hunger >= 45 &&
+    agent.thirst >= 45 &&
+    agent.warmth >= 40 &&
+    agent.health >= 50 &&
+    agent.energy >= 15;
+  if (stage !== "survival" && input.storehouseNeeded === true && safeForFacility) {
+    const score = 24 + traits.diligence * 12 + (stage === "camp" ? 4 : 6);
+    scores.push({ goal: "build_storehouse", score });
+  }
+  const workPreference = input.workPreference ??
+    (traits.homestead ? 0.75 : traits.foodPreference === "berries" ? 0.68 : 0.35);
+  const preference = clamp(workPreference, 0, 1);
+  if (
+    (stage === "village" || stage === "town") &&
+    input.workshopNeeded === true &&
+    safeForFacility
+  ) {
+    scores.push({
+      goal: "build_workshop",
+      score: 26 + traits.diligence * 12 + (1 - preference) * 6,
+    });
+  }
+  if (
+    (stage === "village" || stage === "town") &&
+    input.farmNeeded === true &&
+    safeForFacility
+  ) {
+    const farmingUrgency = input.settlementCrops === 0 ? 4 : 0;
+    scores.push({
+      goal: "farm",
+      score: 22 + traits.diligence * 10 + preference * 14 + farmingUrgency,
+    });
+  }
+  if (
+    stage !== "survival" &&
+    input.stockpileReady === true &&
+    safeForFacility &&
+    agent.hunger >= 50 &&
+    agent.thirst >= 50
+  ) {
+    scores.push({
+      goal: "stockpile",
+      score: 22 + traits.diligence * 10 + (agent.hunger >= 60 ? 4 : 0),
+    });
   }
   if (agent.health < 55) {
     let score = (100 - agent.health) * 0.7 + 22;
@@ -5345,9 +6400,55 @@ function buildPlannerStateForNpc(
   // planner prefers refuel_fire (relight/low-fuel) over another empty fire.
   const forceFire = forceNewFire || forceFireMaintenance;
   const fireNearby = forceNewFire ? false : anyFire !== null;
+  const settlement =
+    settlementId !== null ? getPersistedSettlement(world, runtime, settlementId) : undefined;
+  const farmStage = stage === "village" || stage === "town";
+  const storehouses =
+    !survivalStage && settlement !== undefined
+      ? listOwnSettlementStorehouses(world, runtime, agent, x, y)
+      : [];
+  let storageFoodAvailable = false;
+  let storageWoodAvailable = false;
+  let storageStoneAvailable = false;
+  let storageHasCapacity = false;
+  for (const info of storehouses) {
+    if (lifeStorageFoodTotal(info.storage) > 0) storageFoodAvailable = true;
+    if (info.storage.stock.wood > 0) storageWoodAvailable = true;
+    if (info.storage.stock.stone > 0) storageStoneAvailable = true;
+    if (lifeStorageTotal(info.storage) < info.storage.capacity) storageHasCapacity = true;
+  }
+  const settlementCrops =
+    settlement !== undefined
+      ? countOwnedCropsForSettlement(
+          world,
+          getPersistedSettlementCenters(world, runtime),
+          settlement,
+        )
+      : { total: 0, ready: 0 };
+  const cropTarget = lifeSettlementCropTarget(stage, metrics?.members ?? 0);
+  const storehouseNeeded =
+    !survivalStage &&
+    settlement !== undefined &&
+    liveSettlementFacilityCount(world, runtime, agent, "storehouse") <
+      lifeSettlementStorehouseTarget(stage);
+  const workshopNeeded =
+    farmStage &&
+    settlement !== undefined &&
+    liveSettlementFacilityCount(world, runtime, agent, "workshop") <
+      lifeSettlementWorkshopTarget(stage);
+  const cropNeeded = farmStage && settlement !== undefined && settlementCrops.total < cropTarget;
+  const carriedFood =
+    count("berry") + count("raw_fish") + count("raw_meat") + count("cooked_fish") + count("cooked_meat");
+  const canStockpile =
+    !survivalStage &&
+    settlement !== undefined &&
+    storageHasCapacity &&
+    (carriedFood > LIFE_STORAGE_FOOD_RESERVE ||
+      count("wood") > LIFE_STORAGE_WOOD_RESERVE ||
+      count("stone") > LIFE_STORAGE_STONE_RESERVE);
   return initialLifePlannerState({
-    wood: Math.min(5, count("wood")),
-    stone: Math.min(3, count("stone")),
+    wood: Math.min(9, count("wood")),
+    stone: Math.min(5, count("stone")),
     woodAvailable: anyNodeWithRemaining(runtime, world, ["tree", "driftwood"]),
     stoneAvailable: anyNodeWithRemaining(runtime, world, ["stone"]),
     berriesAvailable: anyNodeWithRemaining(runtime, world, ["berry_bush"]),
@@ -5370,8 +6471,23 @@ function buildPlannerStateForNpc(
     rested: agent.energy >= 88,
     socialized: agent.social >= 82,
     healed: agent.health >= 70,
-    canLeisure: stage === "village" || stage === "town",
+    canLeisure: farmStage,
     relaxed: false,
+    storageFoodAvailable,
+    storageWoodAvailable,
+    storageStoneAvailable,
+    storehouseBuilt: !storehouseNeeded,
+    workshopBuilt: !workshopNeeded,
+    canStockpile,
+    stockpiled: false,
+    canFarm: farmStage,
+    cropNeeded,
+    plantReady: anyNodeWithRemaining(runtime, world, ["berry_bush"]) || hasBerry,
+    cropReady:
+      farmStage &&
+      settlement !== undefined &&
+      findNearestReadyOwnCrop(world, runtime, agent, x, y) !== null,
+    cropPlanted: false,
   });
 }
 
@@ -5417,6 +6533,7 @@ function resetNpcPlanState(runtime: LifeRuntime, state: LifeNpcRuntime): void {
   state.targetY = null;
   state.siteKey = null;
   state.progress = 0;
+  state.actionStep = 0;
   state.stuckTicks = 0;
   resetLifeMoveProgress(state.nav);
 }
@@ -5463,6 +6580,61 @@ function thinkNpc(
     metrics !== undefined &&
     (metrics.campfires < lifeSettlementCampfireTarget(stage) ||
       metrics.litCampfires < lifeSettlementLitCampfireTarget(stage));
+  const settlement =
+    typeof agent.settlementId === "string"
+      ? getPersistedSettlement(world, runtime, agent.settlementId)
+      : undefined;
+  const farmStage = stage === "village" || stage === "town";
+  const settlementCrops =
+    settlement !== undefined
+      ? countOwnedCropsForSettlement(
+          world,
+          getPersistedSettlementCenters(world, runtime),
+          settlement,
+        )
+      : { total: 0, ready: 0 };
+  const cropTarget = lifeSettlementCropTarget(stage, metrics?.members ?? 0);
+  const storehouseNeeded =
+    stage !== "survival" &&
+    settlement !== undefined &&
+    liveSettlementFacilityCount(world, runtime, agent, "storehouse") <
+      lifeSettlementStorehouseTarget(stage);
+  const workshopNeeded =
+    farmStage &&
+    settlement !== undefined &&
+    liveSettlementFacilityCount(world, runtime, agent, "workshop") <
+      lifeSettlementWorkshopTarget(stage);
+  const farmNeeded =
+    farmStage && settlement !== undefined && settlementCrops.total < cropTarget;
+  const carriedFood =
+    countItem(inv, "berry") +
+    countItem(inv, "raw_fish") +
+    countItem(inv, "raw_meat") +
+    countItem(inv, "cooked_fish") +
+    countItem(inv, "cooked_meat");
+  const storehouses =
+    stage !== "survival" && settlement !== undefined
+      ? listOwnSettlementStorehouses(world, runtime, agent, x, y)
+      : [];
+  const storageHasCapacity = storehouses.some(
+    (info) => lifeStorageTotal(info.storage) < info.storage.capacity,
+  );
+  const stockpileReady =
+    stage !== "survival" &&
+    settlement !== undefined &&
+    storageHasCapacity &&
+    (carriedFood > LIFE_STORAGE_FOOD_RESERVE ||
+      countItem(inv, "wood") > LIFE_STORAGE_WOOD_RESERVE ||
+      countItem(inv, "stone") > LIFE_STORAGE_STONE_RESERVE);
+  const effortRoll = hash32(state.eid, 0x1a7e, 0) / 4294967296;
+  const workPreference = clamp(
+    0.18 +
+      effortRoll * 0.5 +
+      (state.traits.homestead ? 0.14 : 0) +
+      (state.traits.foodPreference === "berries" ? 0.1 : 0),
+    0.05,
+    0.95,
+  );
   const scores: LifeUtilityScore[] = computeLifeGoalScores({
     agent: { ...agent, stage },
     traits: state.traits,
@@ -5478,6 +6650,12 @@ function thinkNpc(
     fireNeeded,
     leisureReady: tick >= state.nextLeisureTick,
     settlementCriticalNeeds: metrics?.criticalNeeds ?? 0,
+    storehouseNeeded,
+    workshopNeeded,
+    farmNeeded,
+    stockpileReady,
+    workPreference,
+    settlementCrops: settlementCrops.total,
   });
   const top = scores[0];
   const activePlan = state.plan !== null && state.planIndex < state.plan.length;
@@ -5516,6 +6694,7 @@ function thinkNpc(
         state.targetY = null;
         state.siteKey = null;
         state.progress = 0;
+        state.actionStep = 0;
         state.stuckTicks = 0;
         return;
       }
@@ -5529,6 +6708,7 @@ function thinkNpc(
     state.targetY = null;
     state.siteKey = null;
     state.progress = 0;
+    state.actionStep = 0;
     setIdleGoal(state);
   };
 
@@ -5553,7 +6733,7 @@ function thinkNpc(
 // NPC action execution handlers
 // ---------------------------------------------------------------------------
 
-type ActionStatus = "running" | "done" | "failed";
+type ActionStatus = "running" | "done" | "failed" | "superseded";
 
 function moveNpcToward(
   ctx: GameContext,
@@ -5805,6 +6985,7 @@ function handleGather(
 
 function handleCraft(
   ctx: GameContext,
+  runtime: LifeRuntime,
   state: LifeNpcRuntime,
   agent: LifeAgentComponent,
   actionId: string,
@@ -5815,7 +6996,12 @@ function handleCraft(
   const inputs = isSpear ? { wood: 2, stone: 1 } : { wood: 3, stone: 1 };
   agent.action = "crafting";
   state.progress += 1;
-  if (state.progress < ISLAND_LIFE_CRAFT_TICKS) return "running";
+  // A settlement workshop speeds up tool crafting (simple functional bonus).
+  const craftTicks =
+    liveSettlementFacilityCount(world, runtime, agent, "workshop") > 0
+      ? ISLAND_LIFE_WORKSHOP_CRAFT_TICKS
+      : ISLAND_LIFE_CRAFT_TICKS;
+  if (state.progress < craftTicks) return "running";
   const inv = getInventory(world, state.eid);
   const consumed = consumeInputs(inv, inputs);
   if (!consumed) return "failed";
@@ -6232,6 +7418,25 @@ function handleBuild(
   const transform = world.getTransform(state.eid);
   if (!transform) return "failed";
   const isShelter = actionId === "build_shelter";
+  const isStorehouse = actionId === "build_storehouse";
+  const isWorkshop = actionId === "build_workshop";
+  const isFacility = isStorehouse || isWorkshop;
+  let facilitySettlement: LifeSettlement | undefined;
+  let facilityKind: "storehouse" | "workshop" | null = null;
+  if (isFacility) {
+    facilityKind = isStorehouse ? "storehouse" : "workshop";
+    facilitySettlement = getPersistedSettlement(world, runtime, agent.settlementId);
+    if (!facilitySettlement) return "failed";
+    const stage = facilitySettlement.stage;
+    if (isStorehouse && stage === "survival") return "failed";
+    if (isWorkshop && stage !== "village" && stage !== "town") return "failed";
+    if (liveSettlementFacilityCount(world, runtime, agent, facilityKind) >= 1) {
+      return "superseded";
+    }
+    const reservationKey = `${facilitySettlement.id}:${facilityKind}`;
+    const holder = runtime.facilityReservations.get(reservationKey);
+    if (holder !== undefined && holder !== state.eid) return "superseded";
+  }
   if (state.targetX === null || state.targetY === null) {
     let ringCenter: Vec2 | null = null;
     if (agent.stage === "camp" || agent.stage === "village" || agent.stage === "town") {
@@ -6252,6 +7457,12 @@ function handleBuild(
     state.siteKey = site.key;
     state.progress = 0;
     state.stuckTicks = 0;
+    if (isFacility && facilitySettlement && facilityKind) {
+      runtime.facilityReservations.set(
+        `${facilitySettlement.id}:${facilityKind}`,
+        state.eid,
+      );
+    }
   }
   const dist = Math.hypot(state.targetX - transform.x, state.targetY - transform.y);
   if (dist > ISLAND_LIFE_BUILD_RANGE) {
@@ -6271,10 +7482,39 @@ function handleBuild(
   }
   agent.action = "building";
   state.progress += 1;
-  const required = isShelter ? LIFE_SHELTER_WORK_TICKS : LIFE_CAMPFIRE_WORK_TICKS;
+  const required = isStorehouse
+    ? LIFE_STOREHOUSE_WORK_TICKS
+    : isWorkshop
+      ? LIFE_WORKSHOP_WORK_TICKS
+      : isShelter
+        ? LIFE_SHELTER_WORK_TICKS
+        : LIFE_CAMPFIRE_WORK_TICKS;
   if (state.progress < required) return "running";
+  if (isFacility && facilitySettlement && facilityKind) {
+    const fresh = getPersistedSettlement(world, runtime, agent.settlementId);
+    if (!fresh) return "failed";
+    if (isStorehouse && fresh.stage === "survival") return "failed";
+    if (isWorkshop && fresh.stage !== "village" && fresh.stage !== "town") return "failed";
+    if (liveSettlementFacilityCount(world, runtime, agent, facilityKind) >= 1) {
+      return "superseded";
+    }
+    const holder = runtime.facilityReservations.get(`${fresh.id}:${facilityKind}`);
+    if (holder !== undefined && holder !== state.eid) return "superseded";
+    const ownerAtSite = settlementCropOwnerId(
+      getPersistedSettlementCenters(world, runtime),
+      state.targetX,
+      state.targetY,
+    );
+    if (ownerAtSite !== fresh.id) return "failed";
+  }
   const inv = getInventory(world, state.eid);
-  const inputs = isShelter ? LIFE_SHELTER_COST : LIFE_CAMPFIRE_COST;
+  const inputs = isStorehouse
+    ? LIFE_STOREHOUSE_COST
+    : isWorkshop
+      ? LIFE_WORKSHOP_COST
+      : isShelter
+        ? LIFE_SHELTER_COST
+        : LIFE_CAMPFIRE_COST;
   const consumed = consumeInputs(inv, inputs);
   if (!consumed) return "failed";
   world.setComponent(state.eid, Inventory, consumed);
@@ -6285,9 +7525,7 @@ function handleBuild(
         [LifeShelter, { ownerId: state.id, capacity: LIFE_SHELTER_CAPACITY }],
       ],
     });
-    if (typeof agent.settlementId === "string") {
-      runtime.settlementStructureEids.get(agent.settlementId)?.add(shelterEid);
-    }
+    tagSettlementStructure(runtime, agent.settlementId, shelterEid);
     runtime.stats.shelters += 1;
     emitLifeEvent(ctx, {
       kind: "shelter",
@@ -6298,6 +7536,42 @@ function handleBuild(
       x: state.targetX,
       y: state.targetY,
       text: `${agent.name}搭起了棚子`,
+    });
+  } else if (isStorehouse) {
+    const storehouseEid = world.createEntity("storehouse", {
+      transform: { x: state.targetX, y: state.targetY, space: DEFAULT_SPACE },
+      components: [[LifeStorage, createLifeStorage(LIFE_STORAGE_CAPACITY)]],
+    });
+    tagSettlementStructure(runtime, agent.settlementId, storehouseEid);
+    runtime.stats.storehousesBuilt += 1;
+    emitLifeEvent(ctx, {
+      kind: "build",
+      entityId: storehouseEid,
+      name: agent.name,
+      by: state.id,
+      byName: agent.name,
+      x: state.targetX,
+      y: state.targetY,
+      buildingKind: "storehouse",
+      text: `${agent.name}建起了仓库`,
+    });
+  } else if (isWorkshop) {
+    const workshopEid = world.createEntity("workshop", {
+      transform: { x: state.targetX, y: state.targetY, space: DEFAULT_SPACE },
+      components: [],
+    });
+    tagSettlementStructure(runtime, agent.settlementId, workshopEid);
+    runtime.stats.workshopsBuilt += 1;
+    emitLifeEvent(ctx, {
+      kind: "build",
+      entityId: workshopEid,
+      name: agent.name,
+      by: state.id,
+      byName: agent.name,
+      x: state.targetX,
+      y: state.targetY,
+      buildingKind: "workshop",
+      text: `${agent.name}建起了工坊`,
     });
   } else {
     const fireEid = world.createEntity("campfire", {
@@ -6313,9 +7587,7 @@ function handleBuild(
         ],
       ],
     });
-    if (typeof agent.settlementId === "string") {
-      runtime.settlementStructureEids.get(agent.settlementId)?.add(fireEid);
-    }
+    tagSettlementStructure(runtime, agent.settlementId, fireEid);
     runtime.stats.builds += 1;
     emitLifeEvent(ctx, {
       kind: "build",
@@ -6329,6 +7601,9 @@ function handleBuild(
     });
   }
   if (state.siteKey !== null) runtime.siteReservations.delete(state.siteKey);
+  if (isFacility && facilitySettlement && facilityKind) {
+    runtime.facilityReservations.delete(`${facilitySettlement.id}:${facilityKind}`);
+  }
   return "done";
 }
 
@@ -6892,6 +8167,567 @@ function handleHeal(
   return "done";
 }
 
+function sharedStorageSettlementForAgent(
+  world: World,
+  runtime: LifeRuntime,
+  agent: LifeAgentComponent,
+): LifeSettlement | null {
+  const settlement = getPersistedSettlement(world, runtime, agent.settlementId);
+  if (!settlement || settlement.stage === "survival") return null;
+  return settlement;
+}
+
+function handleWithdraw(
+  ctx: GameContext,
+  runtime: LifeRuntime,
+  walls: readonly WallCollider[],
+  state: LifeNpcRuntime,
+  agent: LifeAgentComponent,
+  actionId: string,
+): ActionStatus {
+  const world = ctx.world;
+  if (sharedStorageSettlementForAgent(world, runtime, agent) === null) return "failed";
+  const itemId: LifeStorageItemId = actionId === "withdraw_wood" ? "wood" : "stone";
+  const transform = world.getTransform(state.eid);
+  if (!transform) return "failed";
+  if (state.targetEid === null) {
+    const info = findOwnSettlementStorehouse(
+      world,
+      runtime,
+      agent,
+      transform.x,
+      transform.y,
+      (storage) =>
+        itemId === "wood" ? storage.stock.wood > 0 : storage.stock.stone > 0,
+    );
+    if (!info) return "failed";
+    state.targetEid = info.eid;
+    state.progress = 0;
+  }
+  const storehouseEid = state.targetEid;
+  if (!isOwnSettlementStorehouse(world, runtime, agent, storehouseEid)) {
+    return "failed";
+  }
+  const storage = world.getComponent(storehouseEid, LifeStorage);
+  const storeTransform = world.getTransform(storehouseEid);
+  if (!storage || !storeTransform || storeTransform.space !== DEFAULT_SPACE) return "failed";
+  if ((itemId === "wood" ? storage.stock.wood : storage.stock.stone) <= 0) return "failed";
+  const dist = Math.hypot(storeTransform.x - transform.x, storeTransform.y - transform.y);
+  if (dist > LIFE_STORAGE_INTERACT_RANGE) {
+    agent.action = "moving";
+    const res = moveNpcToward(
+      ctx,
+      runtime,
+      walls,
+      state,
+      storeTransform.x,
+      storeTransform.y,
+      ISLAND_LIFE_NPC_SPEED,
+      LIFE_STORAGE_INTERACT_RANGE - 0.2,
+    );
+    if (res === "stuck") return "failed";
+    return "running";
+  }
+  agent.action = "storing";
+  state.progress += 1;
+  if (state.progress < LIFE_STORAGE_WITHDRAW_TICKS) return "running";
+  if (
+    sharedStorageSettlementForAgent(world, runtime, agent) === null ||
+    !isOwnSettlementStorehouse(world, runtime, agent, storehouseEid)
+  ) {
+    return "failed";
+  }
+  if (!withdrawStorageItemToInventory(world, state.eid, storehouseEid, itemId, 1, ctx.tick)) {
+    return "failed";
+  }
+  runtime.stats.withdrawals += 1;
+  runtime.stats.withdrawnUnits += 1;
+  return "done";
+}
+
+function handleEatFromStorage(
+  ctx: GameContext,
+  runtime: LifeRuntime,
+  walls: readonly WallCollider[],
+  state: LifeNpcRuntime,
+  agent: LifeAgentComponent,
+): ActionStatus {
+  const world = ctx.world;
+  if (sharedStorageSettlementForAgent(world, runtime, agent) === null) return "failed";
+  const transform = world.getTransform(state.eid);
+  if (!transform) return "failed";
+  if (state.targetEid === null) {
+    const info = findOwnSettlementStorehouse(
+      world,
+      runtime,
+      agent,
+      transform.x,
+      transform.y,
+      (storage) => lifeStorageFoodTotal(storage) > 0,
+    );
+    if (!info) return "failed";
+    state.targetEid = info.eid;
+    state.progress = 0;
+  }
+  const storehouseEid = state.targetEid;
+  if (!isOwnSettlementStorehouse(world, runtime, agent, storehouseEid)) {
+    return "failed";
+  }
+  const storage = world.getComponent(storehouseEid, LifeStorage);
+  const storeTransform = world.getTransform(storehouseEid);
+  if (!storage || !storeTransform || storeTransform.space !== DEFAULT_SPACE) return "failed";
+  if (lifeStorageFoodTotal(storage) <= 0) return "failed";
+  const dist = Math.hypot(storeTransform.x - transform.x, storeTransform.y - transform.y);
+  if (dist > LIFE_STORAGE_INTERACT_RANGE) {
+    agent.action = "moving";
+    const res = moveNpcToward(
+      ctx,
+      runtime,
+      walls,
+      state,
+      storeTransform.x,
+      storeTransform.y,
+      ISLAND_LIFE_NPC_SPEED,
+      LIFE_STORAGE_INTERACT_RANGE - 0.2,
+    );
+    if (res === "stuck") return "failed";
+    return "running";
+  }
+  agent.action = "eating";
+  state.progress += 1;
+  if (state.progress < LIFE_STORAGE_EAT_TICKS) return "running";
+  if (
+    sharedStorageSettlementForAgent(world, runtime, agent) === null ||
+    !isOwnSettlementStorehouse(world, runtime, agent, storehouseEid)
+  ) {
+    return "failed";
+  }
+  const freshStorage = world.getComponent(storehouseEid, LifeStorage);
+  if (!freshStorage) return "failed";
+  const itemId = lifeStorageBestFoodItem(freshStorage);
+  if (itemId === null) return "failed";
+  if (
+    !withdrawStorageItemToInventory(world, state.eid, storehouseEid, itemId, 1, ctx.tick)
+  ) {
+    return "failed";
+  }
+  const inv = getInventory(world, state.eid);
+  const after = removeItem(inv, itemId, 1);
+  if (!after) return "failed";
+  world.setComponent(state.eid, Inventory, after);
+  const def = ITEMS[itemId];
+  if (def) {
+    agent.hunger = clamp(agent.hunger + (def.hunger ?? 0), 0, 100);
+    agent.thirst = clamp(agent.thirst + (def.thirst ?? 0), 0, 100);
+    agent.health = clamp(agent.health + (def.health ?? 0), 0, 100);
+  }
+  if (agent.health <= 0) {
+    killNpc(ctx, runtime, state, agent, "food");
+    return "failed";
+  }
+  runtime.stats.eats += 1;
+  runtime.stats.storageEats += 1;
+  return "done";
+}
+
+export function depositCarriedSurplus(
+  world: World,
+  eid: EntityId,
+  storehouseEid: EntityId,
+): number {
+  const storage = world.getComponent(storehouseEid, LifeStorage);
+  if (!storage) return 0;
+  let remainingCapacity = Math.max(0, storage.capacity - lifeStorageTotal(storage));
+  if (remainingCapacity <= 0) return 0;
+  const inv = getInventory(world, eid);
+  let deposited = 0;
+  const tryDeposit = (itemId: LifeStorageItemId, wanted: number): void => {
+    if (wanted <= 0 || remainingCapacity <= 0) return;
+    const available = countItem(getInventory(world, eid), itemId);
+    const count = Math.min(available, wanted, remainingCapacity);
+    if (count <= 0) return;
+    if (!depositInventoryItemToStorage(world, eid, storehouseEid, itemId, count)) return;
+    deposited += count;
+    remainingCapacity -= count;
+  };
+  const foodOrder: readonly LifeStorageItemId[] = [
+    "berry",
+    "raw_fish",
+    "raw_meat",
+    "cooked_fish",
+    "cooked_meat",
+  ];
+  let carriedFood = 0;
+  for (const itemId of foodOrder) carriedFood += countItem(inv, itemId);
+  let foodExcess = Math.max(0, carriedFood - LIFE_STORAGE_FOOD_RESERVE);
+  for (const itemId of foodOrder) {
+    if (foodExcess <= 0 || remainingCapacity <= 0) break;
+    const want = Math.min(foodExcess, countItem(getInventory(world, eid), itemId));
+    if (want <= 0) continue;
+    const before = deposited;
+    tryDeposit(itemId, want);
+    foodExcess -= deposited - before;
+  }
+  tryDeposit(
+    "wood",
+    Math.max(0, countItem(getInventory(world, eid), "wood") - LIFE_STORAGE_WOOD_RESERVE),
+  );
+  tryDeposit(
+    "stone",
+    Math.max(
+      0,
+      countItem(getInventory(world, eid), "stone") - LIFE_STORAGE_STONE_RESERVE,
+    ),
+  );
+  return deposited;
+}
+
+function handleDepositSurplus(
+  ctx: GameContext,
+  runtime: LifeRuntime,
+  walls: readonly WallCollider[],
+  state: LifeNpcRuntime,
+  agent: LifeAgentComponent,
+): ActionStatus {
+  const world = ctx.world;
+  if (sharedStorageSettlementForAgent(world, runtime, agent) === null) return "failed";
+  const transform = world.getTransform(state.eid);
+  if (!transform) return "failed";
+  if (state.targetEid === null) {
+    const info = findOwnSettlementStorehouse(
+      world,
+      runtime,
+      agent,
+      transform.x,
+      transform.y,
+      (storage) => lifeStorageTotal(storage) < storage.capacity,
+    );
+    if (!info) return "failed";
+    state.targetEid = info.eid;
+    state.progress = 0;
+  }
+  const storehouseEid = state.targetEid;
+  if (!isOwnSettlementStorehouse(world, runtime, agent, storehouseEid)) {
+    return "failed";
+  }
+  const storage = world.getComponent(storehouseEid, LifeStorage);
+  const storeTransform = world.getTransform(storehouseEid);
+  if (!storage || !storeTransform || storeTransform.space !== DEFAULT_SPACE) return "failed";
+  if (lifeStorageTotal(storage) >= storage.capacity) return "failed";
+  const dist = Math.hypot(storeTransform.x - transform.x, storeTransform.y - transform.y);
+  if (dist > LIFE_STORAGE_INTERACT_RANGE) {
+    agent.action = "moving";
+    const res = moveNpcToward(
+      ctx,
+      runtime,
+      walls,
+      state,
+      storeTransform.x,
+      storeTransform.y,
+      ISLAND_LIFE_NPC_SPEED,
+      LIFE_STORAGE_INTERACT_RANGE - 0.2,
+    );
+    if (res === "stuck") return "failed";
+    return "running";
+  }
+  agent.action = "storing";
+  state.progress += 1;
+  if (state.progress < LIFE_STORAGE_DEPOSIT_TICKS) return "running";
+  if (
+    sharedStorageSettlementForAgent(world, runtime, agent) === null ||
+    !isOwnSettlementStorehouse(world, runtime, agent, storehouseEid)
+  ) {
+    return "failed";
+  }
+  const deposited = depositCarriedSurplus(world, state.eid, storehouseEid);
+  if (deposited <= 0) return "failed";
+  runtime.stats.deposits += 1;
+  runtime.stats.depositedUnits += deposited;
+  return "done";
+}
+
+function handlePlantCrop(
+  ctx: GameContext,
+  runtime: LifeRuntime,
+  walls: readonly WallCollider[],
+  state: LifeNpcRuntime,
+  agent: LifeAgentComponent,
+): ActionStatus {
+  const world = ctx.world;
+  const transform = world.getTransform(state.eid);
+  if (!transform) return "failed";
+  const settlement = getPersistedSettlement(world, runtime, agent.settlementId);
+  if (!settlement) return "failed";
+  if (settlement.stage !== "village" && settlement.stage !== "town") return "failed";
+  if (state.actionStep === 0) {
+    if (state.targetEid !== null) {
+      const info = findNodeInfo(runtime, state.targetEid);
+      const node =
+        info !== undefined ? world.getComponent(state.targetEid, ResourceNode) : undefined;
+      if (!info || !world.hasEntity(state.targetEid) || !node || node.remaining <= 0) {
+        runtime.nodeReservations.delete(state.targetEid);
+        state.targetEid = null;
+        state.progress = 0;
+      }
+    }
+    if (state.targetEid === null) {
+      const berryBush = findNearestResource(
+        runtime,
+        world,
+        state.eid,
+        ["berry_bush"],
+        transform.x,
+        transform.y,
+      );
+      if (berryBush) {
+        runtime.nodeReservations.set(berryBush.eid, state.eid);
+        state.targetEid = berryBush.eid;
+        state.progress = 0;
+      } else if (countItem(getInventory(world, state.eid), "berry") > 0) {
+        state.actionStep = 1;
+        state.progress = 0;
+      } else {
+        return "failed";
+      }
+    }
+    if (state.actionStep === 0) {
+      const info = findNodeInfo(runtime, state.targetEid!);
+      const node = world.getComponent(state.targetEid!, ResourceNode);
+      if (!info || !node || node.remaining <= 0) return "failed";
+      const dist = Math.hypot(info.x - transform.x, info.y - transform.y);
+      if (dist > ISLAND_LIFE_GATHER_RANGE) {
+        agent.action = "moving";
+        const res = moveNpcToward(
+          ctx,
+          runtime,
+          walls,
+          state,
+          info.x,
+          info.y,
+          ISLAND_LIFE_NPC_SPEED,
+          ISLAND_LIFE_GATHER_RANGE - 0.2,
+        );
+        if (res === "stuck") return "failed";
+        return "running";
+      }
+      agent.action = "gathering";
+      state.progress += 1;
+      if (state.progress < LIFE_PLANT_GATHER_TICKS) return "running";
+      const inv = getInventory(world, state.eid);
+      const withBerry = addLifeItem(world, state.eid, inv, "berry", 1, ctx.tick);
+      if (!withBerry) return "failed";
+      world.setComponent(state.eid, Inventory, withBerry);
+      world.setComponent(state.targetEid!, ResourceNode, {
+        remaining: node.remaining - 1,
+        respawnAtTick: 0,
+      });
+      consumeGrassAt(world, runtime, info.x, info.y, 0.4);
+      runtime.nodeReservations.delete(state.targetEid!);
+      state.targetEid = null;
+      state.actionStep = 1;
+      state.progress = 0;
+      state.stuckTicks = 0;
+      return "running";
+    }
+  }
+  const currentTransform = world.getTransform(state.eid);
+  if (!currentTransform) return "failed";
+  if (state.targetX === null || state.targetY === null) {
+    const site = chooseCropSite(
+      world,
+      runtime,
+      state.eid,
+      settlement,
+      getPersistedSettlementCenters(world, runtime),
+    );
+    if (!site) return "failed";
+    state.targetX = site.x;
+    state.targetY = site.y;
+    state.siteKey = site.key;
+    state.progress = 0;
+    state.stuckTicks = 0;
+  }
+  const dist = Math.hypot(state.targetX - currentTransform.x, state.targetY - currentTransform.y);
+  if (dist > ISLAND_LIFE_BUILD_RANGE) {
+    agent.action = "moving";
+    const res = moveNpcToward(
+      ctx,
+      runtime,
+      walls,
+      state,
+      state.targetX,
+      state.targetY,
+      ISLAND_LIFE_NPC_SPEED,
+      ISLAND_LIFE_BUILD_RANGE - 0.2,
+    );
+    if (res === "stuck") return "failed";
+    return "running";
+  }
+  agent.action = "farming";
+  state.progress += 1;
+  if (state.progress < LIFE_PLANT_TICKS) return "running";
+  const freshSettlement = getPersistedSettlement(world, runtime, agent.settlementId);
+  if (
+    !freshSettlement ||
+    (freshSettlement.stage !== "village" && freshSettlement.stage !== "town")
+  ) {
+    return "failed";
+  }
+  const freshCenters = getPersistedSettlementCenters(world, runtime);
+  if (
+    settlementCropOwnerId(freshCenters, state.targetX, state.targetY) !==
+    freshSettlement.id
+  ) {
+    return "failed";
+  }
+  const cropTarget = lifeSettlementCropTarget(freshSettlement.stage, freshSettlement.members);
+  const existingCrops = countOwnedCropsForSettlement(
+    world,
+    freshCenters,
+    freshSettlement,
+  ).total;
+  if (existingCrops >= cropTarget) {
+    // Another member already reached the settlement crop target: do not
+    // overshoot; keep the gathered berry in inventory and finish cleanly.
+    if (state.siteKey !== null) {
+      runtime.siteReservations.delete(state.siteKey);
+      state.siteKey = null;
+    }
+    return "done";
+  }
+  const inv = getInventory(world, state.eid);
+  const after = removeItem(inv, "berry", 1);
+  if (!after) return "failed";
+  world.setComponent(state.eid, Inventory, after);
+  const cropEid = world.createEntity("crop", {
+    transform: { x: state.targetX, y: state.targetY, space: DEFAULT_SPACE },
+    components: [[Crop, { growth: 0, ready: false }]],
+  });
+  runtime.stats.cropsPlanted += 1;
+  if (state.siteKey !== null) {
+    runtime.siteReservations.delete(state.siteKey);
+    state.siteKey = null;
+  }
+  emitLifeEvent(ctx, {
+    kind: "plant",
+    entityId: cropEid,
+    name: agent.name,
+    by: state.id,
+    byName: agent.name,
+    x: state.targetX,
+    y: state.targetY,
+    item: "berry",
+    text: `${agent.name}种下了浆果`,
+  });
+  return "done";
+}
+
+function handleHarvestCrop(
+  ctx: GameContext,
+  runtime: LifeRuntime,
+  walls: readonly WallCollider[],
+  state: LifeNpcRuntime,
+  agent: LifeAgentComponent,
+): ActionStatus {
+  const world = ctx.world;
+  const transform = world.getTransform(state.eid);
+  if (!transform) return "failed";
+  const settlement = getPersistedSettlement(world, runtime, agent.settlementId);
+  if (!settlement) return "failed";
+  if (settlement.stage !== "village" && settlement.stage !== "town") return "failed";
+  const centers = getPersistedSettlementCenters(world, runtime);
+  if (state.targetEid !== null) {
+    const crop = world.getComponent(state.targetEid, Crop);
+    const cropTransform = world.getTransform(state.targetEid);
+    let valid = false;
+    if (crop?.ready === true && cropTransform && cropTransform.space === DEFAULT_SPACE) {
+      valid = settlementCropOwnerId(centers, cropTransform.x, cropTransform.y) === settlement.id;
+    }
+    if (!valid) {
+      state.targetEid = null;
+      state.progress = 0;
+    }
+  }
+  if (state.targetEid === null) {
+    const crop = findNearestReadyOwnCrop(world, runtime, agent, transform.x, transform.y);
+    if (!crop) return "failed";
+    state.targetEid = crop.eid;
+    state.progress = 0;
+  }
+  const cropEid = state.targetEid;
+  const cropTransform = world.getTransform(cropEid);
+  const crop = world.getComponent(cropEid, Crop);
+  if (crop?.ready !== true || !cropTransform || cropTransform.space !== DEFAULT_SPACE) {
+    return "failed";
+  }
+  const dist = Math.hypot(cropTransform.x - transform.x, cropTransform.y - transform.y);
+  if (dist > ISLAND_LIFE_GATHER_RANGE) {
+    agent.action = "moving";
+    const res = moveNpcToward(
+      ctx,
+      runtime,
+      walls,
+      state,
+      cropTransform.x,
+      cropTransform.y,
+      ISLAND_LIFE_NPC_SPEED,
+      ISLAND_LIFE_GATHER_RANGE - 0.2,
+    );
+    if (res === "stuck") return "failed";
+    return "running";
+  }
+  agent.action = "gathering";
+  state.progress += 1;
+  if (state.progress < LIFE_HARVEST_TICKS) return "running";
+  const freshSettlement = getPersistedSettlement(world, runtime, agent.settlementId);
+  if (
+    !freshSettlement ||
+    (freshSettlement.stage !== "village" && freshSettlement.stage !== "town")
+  ) {
+    return "failed";
+  }
+  const freshCenters = getPersistedSettlementCenters(world, runtime);
+  const freshCrop = world.getComponent(cropEid, Crop);
+  const freshTransform = world.getTransform(cropEid);
+  if (
+    !freshCrop ||
+    freshCrop.ready !== true ||
+    !freshTransform ||
+    freshTransform.space !== DEFAULT_SPACE ||
+    settlementCropOwnerId(freshCenters, freshTransform.x, freshTransform.y) !==
+      freshSettlement.id
+  ) {
+    return "failed";
+  }
+  const inv = getInventory(world, state.eid);
+  const withBerries = addLifeItem(
+    world,
+    state.eid,
+    inv,
+    "berry",
+    CROP_BERRY_YIELD,
+    ctx.tick,
+  );
+  if (!withBerries) return "failed";
+  world.setComponent(state.eid, Inventory, withBerries);
+  world.setComponent(cropEid, Crop, { growth: 0, ready: false });
+  runtime.stats.cropsHarvested += 1;
+  const curTransform = world.getTransform(state.eid);
+  emitLifeEvent(ctx, {
+    kind: "harvest",
+    entityId: cropEid,
+    name: agent.name,
+    by: state.id,
+    byName: agent.name,
+    x: curTransform?.x ?? freshTransform.x,
+    y: curTransform?.y ?? freshTransform.y,
+    item: "berry",
+    count: CROP_BERRY_YIELD,
+    text: `${agent.name}收获了浆果`,
+  });
+  return "done";
+}
+
 function executeNpcAction(
   ctx: GameContext,
   runtime: LifeRuntime,
@@ -6906,7 +8742,7 @@ function executeNpcAction(
     return handleGather(ctx, runtime, walls, state, agent, actionId);
   }
   if (actionId === "craft_spear" || actionId === "craft_fishing_rod") {
-    return handleCraft(ctx, state, agent, actionId);
+    return handleCraft(ctx, runtime, state, agent, actionId);
   }
   if (actionId === "fish") return handleFish(ctx, runtime, walls, state, agent);
   if (actionId === "hunt") return handleHunt(ctx, runtime, walls, state, agent);
@@ -6914,8 +8750,28 @@ function executeNpcAction(
   if (actionId === "eat" || actionId === "eat_berries" || actionId === "eat_raw") {
     return handleEat(ctx, runtime, state, agent);
   }
-  if (actionId === "build_campfire" || actionId === "build_shelter") {
+  if (actionId === "eat_from_storage") {
+    return handleEatFromStorage(ctx, runtime, walls, state, agent);
+  }
+  if (
+    actionId === "build_campfire" ||
+    actionId === "build_shelter" ||
+    actionId === "build_storehouse" ||
+    actionId === "build_workshop"
+  ) {
     return handleBuild(ctx, runtime, walls, state, agent, actionId);
+  }
+  if (actionId === "withdraw_wood" || actionId === "withdraw_stone") {
+    return handleWithdraw(ctx, runtime, walls, state, agent, actionId);
+  }
+  if (actionId === "deposit_surplus") {
+    return handleDepositSurplus(ctx, runtime, walls, state, agent);
+  }
+  if (actionId === "plant_crop") {
+    return handlePlantCrop(ctx, runtime, walls, state, agent);
+  }
+  if (actionId === "harvest_crop") {
+    return handleHarvestCrop(ctx, runtime, walls, state, agent);
   }
   if (actionId === "refuel_fire") {
     return handleRefuelFire(ctx, runtime, walls, state, agent);
@@ -7121,15 +8977,18 @@ export const lifeAgentSystem: System = (ctx: GameContext): void => {
         state.targetY = null;
         state.siteKey = null;
         state.progress = 0;
+        state.actionStep = 0;
         state.stuckTicks = 0;
         resetLifeMoveProgress(state.nav);
       }
       const status = executeNpcAction(ctx, runtime, walls, state, agent, actionId, env);
       if (!world.hasEntity(state.eid) || state.dead) continue;
-      if (status === "failed") {
+      if (status === "failed" || status === "superseded") {
         releaseReservations(runtime, state.eid);
-        runtime.stats.actionFailures[actionId] =
-          (runtime.stats.actionFailures[actionId] ?? 0) + 1;
+        if (status === "failed") {
+          runtime.stats.actionFailures[actionId] =
+            (runtime.stats.actionFailures[actionId] ?? 0) + 1;
+        }
         state.actionPenalties.set(actionId, tick + 320);
         state.plan = null;
         state.planIndex = 0;
@@ -7139,6 +8998,7 @@ export const lifeAgentSystem: System = (ctx: GameContext): void => {
         state.targetY = null;
         state.siteKey = null;
         state.progress = 0;
+        state.actionStep = 0;
         state.stuckTicks = 0;
         resetLifeMoveProgress(state.nav);
         state.nextThinkTick = tick + 3 + (hash32(state.eid, tick, 0xfa11) % 5);
@@ -7153,6 +9013,7 @@ export const lifeAgentSystem: System = (ctx: GameContext): void => {
         state.targetY = null;
         state.siteKey = null;
         state.progress = 0;
+        state.actionStep = 0;
         state.stuckTicks = 0;
         resetLifeMoveProgress(state.nav);
         if (state.plan !== null && state.planIndex >= state.plan.length) {
@@ -7266,7 +9127,30 @@ export interface IslandLifeStats {
     heals: number;
     refuels: number;
     leisure: number;
+    deposit: number;
+    withdraw: number;
+    eat_from_storage: number;
+    plant: number;
+    harvest: number;
+    build_storehouse: number;
+    build_workshop: number;
   };
+  storage: {
+    storehouses: number;
+    capacity: number;
+    total: number;
+    food: number;
+    wood: number;
+    stone: number;
+    deposits: number;
+    withdrawals: number;
+    depositedUnits: number;
+    withdrawnUnits: number;
+  };
+  cropPlanted: number;
+  cropHarvested: number;
+  cropsPlanted: number;
+  cropsReady: number;
   settlements: {
     count: number;
     totalMembers: number;
@@ -7319,6 +9203,8 @@ export interface IslandLifeStats {
     campfires: number;
     litCampfires: number;
     shelters: number;
+    storehouses: number;
+    workshops: number;
   };
 }
 
@@ -7492,6 +9378,35 @@ export function getIslandLifeStats(world: World): IslandLifeStats {
   for (const eid of world.findByKind("shelter")) {
     if (world.getTransform(eid)?.space === DEFAULT_SPACE) shelters += 1;
   }
+  let storehouses = 0;
+  let storageCapacity = 0;
+  let storageTotal = 0;
+  let storageFood = 0;
+  let storageWood = 0;
+  let storageStone = 0;
+  for (const eid of world.findByKind("storehouse")) {
+    if (world.getTransform(eid)?.space !== DEFAULT_SPACE) continue;
+    storehouses += 1;
+    const storage = world.getComponent(eid, LifeStorage);
+    if (!storage) continue;
+    storageCapacity += storage.capacity;
+    storageTotal += lifeStorageTotal(storage);
+    storageFood += lifeStorageFoodTotal(storage);
+    storageWood += storage.stock.wood;
+    storageStone += storage.stock.stone;
+  }
+  let workshops = 0;
+  for (const eid of world.findByKind("workshop")) {
+    if (world.getTransform(eid)?.space === DEFAULT_SPACE) workshops += 1;
+  }
+  let cropsPlanted = 0;
+  let cropsReady = 0;
+  for (const eid of world.findByKind("crop")) {
+    if (!world.hasEntity(eid)) continue;
+    if (world.getTransform(eid)?.space !== DEFAULT_SPACE) continue;
+    cropsPlanted += 1;
+    if (world.getComponent(eid, Crop)?.ready === true) cropsReady += 1;
+  }
 
   const settlementsComponent =
     worldEid !== undefined ? world.getComponent(worldEid, LifeSettlements) : undefined;
@@ -7537,7 +9452,30 @@ export function getIslandLifeStats(world: World): IslandLifeStats {
       heals: stats.heals,
       refuels: stats.refuels,
       leisure: stats.leisures,
+      deposit: stats.deposits,
+      withdraw: stats.withdrawals,
+      eat_from_storage: stats.storageEats,
+      plant: stats.cropsPlanted,
+      harvest: stats.cropsHarvested,
+      build_storehouse: stats.storehousesBuilt,
+      build_workshop: stats.workshopsBuilt,
     },
+    storage: {
+      storehouses,
+      capacity: storageCapacity,
+      total: storageTotal,
+      food: storageFood,
+      wood: storageWood,
+      stone: storageStone,
+      deposits: stats.deposits,
+      withdrawals: stats.withdrawals,
+      depositedUnits: stats.depositedUnits,
+      withdrawnUnits: stats.withdrawnUnits,
+    },
+    cropPlanted: stats.cropsPlanted,
+    cropHarvested: stats.cropsHarvested,
+    cropsPlanted,
+    cropsReady,
     settlements: {
       count: settlementList.length,
       totalMembers: settlementTotalMembers,
@@ -7580,6 +9518,6 @@ export function getIslandLifeStats(world: World): IslandLifeStats {
       waterCells,
     },
     resources,
-    structures: { campfires, litCampfires, shelters },
+    structures: { campfires, litCampfires, shelters, storehouses, workshops },
   };
 }

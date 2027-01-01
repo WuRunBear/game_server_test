@@ -267,7 +267,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 1026 tests across 102 files after 4.5–4.12, 6.3 island-town, locomotion gait, reference-gap and construction edge work; now 1064 tests across 103 files after 6.4 island-life, its regression fixes and 6.5 stages/settlements slice).
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 1026 tests across 102 files after 4.5–4.12, 6.3 island-town, locomotion gait, reference-gap and construction edge work; now 1082 tests across 103 files after 6.4 island-life, its regression fixes, 6.5 stages/settlements slice, 6.6 village facilities/shared economy/farming slice and its facility ownership/restore fixes).
 
 ## Phase 6 — Survival Island depth
 
@@ -329,25 +329,28 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       `LifeMoveNavState` + progress stuck detection
       `advanceLifeMoveProgress` (`ISLAND_LIFE_MOVE_STUCK_TICKS=30`) and
       emergency food below hunger 30 (`ISLAND_LIFE_EMERGENCY_EAT_HUNGER=30`),
-      bounded cached GOAP (`life-goap.ts`; 22 actions incl `refuel_fire` and
-      stage-gated `leisure`; aligned +1 gather yields, `eat_raw` cost 20,
-      low-fuel ≤600 refuel/relight preferred over new fires, proximity-only
-      ≤2.4/≤2.0 wood refuel/relight, reserved-node fallback, rotten cleanup,
-      failure penalties, 20–60 tick staggered thinking), `LifeBonds` ≤12,
+      bounded cached GOAP (`life-goap.ts`; 22 actions at this slice, extended
+      to 30 by 6.6, incl `refuel_fire` and stage-gated `leisure`; aligned +1
+      gather yields, `eat_raw` cost 20, low-fuel ≤600 refuel/relight preferred
+      over new fires, proximity-only ≤2.4/≤2.0 wood refuel/relight,
+      reserved-node fallback, rotten cleanup, failure penalties, 20–60 tick
+      staggered thinking), `LifeBonds` ≤12,
       deterministic Chinese dialogue, metadata-preserving food sharing, legacy
       daily ecology/wildlife/wolf cycle + timer respawns + `enemiesSystem`
       skipped, content `scenario`/`life`, snapshot `gameState` fail-fast,
-      offline freeze, WeakMap runtime rebuild. Extended by 6.5 below (34
-      components = 27 base + 7 scenario; 22 GOAP actions; 38 tests; current
-      default metrics/totals live in 6.5).
+      offline freeze, WeakMap runtime rebuild. Extended by 6.5 and 6.6 below
+      (at that point 34 components = 27 base + 7 scenario; 22 GOAP actions;
+      38 tests; current component/GOAP/test counts and default metrics/totals
+      live in 6.6).
 - [x] **6.5 Island-life stages & settlements slice** — adds `LifeStage =
       survival|camp|village|town` and persisted+replicated `LifeSettlements`
       world singleton (cadence 10; `{settlements: LifeSettlement[], nextId}`;
       `LifeSettlement = { id, x, y, stage, members, campfires, litCampfires,
       shelters, shelterCapacity, tools, foodUnits, stableTicks, foundedTick,
       stageSinceTick }`) plus persisted/replicated `LifeAgent.settlementId:
-      string|null` + `stage`; 34 scenario components (7 scenario; default
-      `ALL_COMPONENTS` stays 27; island-town 30), systems add
+      string|null` + `stage`; 34 scenario components at this slice (7 scenario;
+      extended to 35/8 by 6.6; default `ALL_COMPONENTS` stays 27; island-town
+      30), systems add
       `lifeSettlementSystem` (order `lifeEcologySystem`, `lifeAnimalSystem`,
       `lifeSettlementSystem`, `lifeAgentSystem`). Every 30 ticks deterministic
       aggregation clusters campfires/shelters (LINK=12, MERGE=15); every
@@ -362,7 +365,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       `dissolved`); assigns living `default`-space NPCs nearest candidate
       within JOIN=26, otherwise existing membership only within STAY_RADIUS=38
       and not farther than strictly closer candidate, else unaffiliated
-      `survival` (bounded unaffiliated expected: day10 7 at 41.65–56.4 units);
+      `survival` (bounded unaffiliated expected at this slice: day10 7; 6.6 probes updated);
       talk recruitment uses non-mutating `lifeSettlementRecruitEligible`
       (within JOIN, target nearest, no stealing, survival members need target
       ≥2 units closer) with actual membership resolved next cadence. Metrics:
@@ -396,8 +399,9 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       fallback bounded STAY_RADIUS=38, social+30/energy+10, cooldown
       420+jitter, sparse `leisure` event); stage-aware dialogue + communal
       sharing; camp+ build ring 2.6..5.5 using
-      `LIFE_SETTLEMENT_CENTER_CLEAR_RADIUS=2.5`; 22 GOAP actions / 8 goals.
-      Snapshot restore strictly validates every `LifeSettlements` field
+      `LIFE_SETTLEMENT_CENTER_CLEAR_RADIUS=2.5`; 22 GOAP actions / 8 goals at
+      this slice (30/12 after 6.6; facility/storage/farm fields, thresholds
+      and tests live in 6.6). Snapshot restore strictly validates every `LifeSettlements` field
       (finite/nonnegative ints, unique `settlement-<N>` ids, lit<=campfires,
       nextId>=1 & >max suffix, finite x/y) and every `LifeAgent.settlementId`
       (existing/null) and stage enum consistent with settlement stage
@@ -413,7 +417,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       founded/merged/dissolved (client fallbacks cover dissolved/absorbedId); observer unchanged (trace schema unchanged; settlements/
       stages/events not traced). Headless lab: `leisures`,
       `actionTotals.leisure`, `settlements {count,totalMembers,unaffiliated,
-      byStage,transitions{...dissolved},list}`; default probes (50 islanders):
+      byStage,transitions{...dissolved},list}`; **at this 6.5 slice** default probes (50 islanders) were:
       2d 3 settlements (1 camp, 2 village; 50/0 members/unaff; transitions
       3/0/5/0/0), 1 leisure, 1 refuel, 10/10 lit fires, 8 shelters, max dist
       29.31, 50/50 survivors, ~0.54–0.58 ms/tick, 637 entities; 5d 3 settlements
@@ -425,9 +429,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       refuels, 733 leisure, 6/12 lit fires, 21 shelters, animals 103/52/8, max
       dist 22.88, 50/50 survivors, 0 NPC deaths; day20 `survival` settlement
       retains 4 fires/3 shelters with 0 spatial members by design; transitions
-      regressed 9 / dissolved 0. Thresholds are slice tuning (day 5: 1 town + 1
-      village + 1 camp; day 20: 1 town + 2 village + 1 survival), not full town
-      content; future stages/buildings/life remain; main island only, no corpse,
+      regressed 9 / dissolved 0. Those 6.5 probe numbers/stages are superseded
+      by 6.6 below (current: 2d 3 camp, 5d 1 camp/1 village/1 town, 10d 1
+      survival/2 town (3 settlements), 20d 1 camp/2 village/1 town (4
+      settlements)). Thresholds are slice tuning, not full town content; future stages/buildings/life remain; main island only, no corpse,
       legacy player fish remains uncoupled. Tests: `tests/survival/
       island-life.test.ts` 38 tests in six groups (stages/settlement group adds
       pure thresholds/hysteresis incl lit/zero-structure, stage-gated utility/
@@ -436,9 +441,138 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       bounding, talk recruitment eligibility deferred to cadence,
       zero-structure regression/dissolve, corrupt snapshot fail-fast, snapshot
       restore/offline freeze; 10-day viability also checks
-      settlements/leisure); survival suite 24 files / 298 tests; full suite 103
-      files / 1064 tests (`vitest list`; full parallel run can show unrelated
-      town/animals timeout 1063/1064, targeted stable); docs
+      settlements/leisure); at this slice survival suite 24 files / 298 tests;
+      full suite 103 files / 1064 tests (`vitest list`; full parallel run can
+      show unrelated town/animals timeout 1063/1064, targeted stable); now 56
+      tests / 316 survival / 1082 full after 6.6 and its facility ownership/
+      restore fixes; docs `docs/island-life.md`, `docs/survival-validation.md`,
+      `README.md`, `AGENTS.md`, `docs/evolution-trace.md`,
+      `docs/deployment.md`.
+
+- [x] **6.6 Island-life village facilities, shared economy & farming slice** —
+      adds persisted+replicated `LifeStorage` (cadence 8; `{capacity: 60,
+      stock: {berry, raw_fish, raw_meat, cooked_fish, cooked_meat, wood,
+      stone}}`, exact key order, total ≤ capacity, stored stock never spoils,
+      withdraw creates fresh spoil metadata, counts conserved) on kind
+      `storehouse`; island-life components 35 = 27 base + 8 scenario
+      (`ISLAND_LIFE_COMPONENTS` 8; `ALL_COMPONENTS` stays 27; island-town 30).
+      Camp+ one `storehouse` per settlement (`LIFE_STOREHOUSE_COST {wood:6,
+      stone:2}`, work 90, cap 60), village/town one `workshop`
+      (`LIFE_WORKSHOP_COST {wood:6,stone:3}`, work 100, transform-only; own
+      workshop speeds NPC tool craft 30→20 ticks) and berry crops (target
+      `max(1, ceil(members/6))`, deterministic safe ring 2.6..10; crops belong
+      only to strictly nearest settlement center within
+      `LIFE_SETTLEMENT_CROP_RADIUS = 20`, ties unowned; plant gathers 1 berry
+      from the nearest remaining berry_bush when one exists (else uses a
+      carried berry), then consumes 1 berry for `crop {growth:0,ready:false}`;
+      harvest yields `CROP_BERRY_YIELD = 2` and resets `{growth:0,ready:false}`
+      keeping the entity; base `cropsSystem` grows it). Facility ownership is
+      strict own-settlement cluster sets (campfires/shelters/storehouses/
+      workshops) rebuilt deterministically on restore/pre-cadence from
+      four-kind clusters + nearest persisted ids; metrics/storage handlers/
+      craft bonus/crops are own-only (multiple own storehouses nearest-first;
+      neighbor facilities/crops/storehouses never usable); handlers recheck
+      ownership+stage at start/completion; facility builds superseded by an
+      existing/reserved facility return `superseded` (replan penalty, no
+      `actionFailures` telemetry). Camp+ storage actions within 2.2: deposit
+      surplus keeping personal reserves (food 1, wood 2, stone 2; 6 ticks),
+      withdraw wood/stone 1 unit (4 ticks), eat best stored food
+      (`eat_from_storage`, 8 ticks, priority cooked_meat > cooked_fish >
+      raw_meat > raw_fish > berry); no deposit/withdraw/eat-from-storage
+      events. GOAP grows to 30 actions / 12 goals (+ `build_storehouse`,
+      `build_workshop`, `eat_from_storage`, `withdraw_wood`, `withdraw_stone`,
+      `deposit_surplus`, `plant_crop`, `harvest_crop`; goals
+      `build_storehouse`, `build_workshop`, `farm`, `stockpile`; material caps
+      wood 9 / stone 5; workshop preconditions 6 wood + 3 stone; per-settlement
+      `${settlementId}:${kind}` facility reservations; workshop vs farm
+      utility competes through deterministic per-agent `workPreference` +
+      optional `settlementCrops` context and zero-crop farm urgency +4;
+      emergency plan adds `eat_from_storage` and `harvest_crop`→`eat_berries`).
+      Content `life.goals` adds codes, `life.actions` adds
+      `farming`/`storing`, `life.buildings` adds storehouse/workshop defs
+      (workshop cost `{wood:6,stone:3}`). `LifeSettlement` adds `storehouses,
+      storageCapacity, storageFood, storageWood, storageStone, workshops,
+      crops`; clustering anchors include storehouse/workshop (crops owned only
+      by strict nearest center within radius 20, not anchors); `structures =
+      campfires + shelters + storehouses + workshops`; `foodUnits = carried
+      food + storageFood`; stage thresholds add `minStorehouses` (camp 0,
+      village 1, town 1) and `minWorkshops` (camp 0, village 0, town 1);
+      regression adds village storehouses<1, town storehouses<1||workshops<1,
+      zero structures = all four kinds, camp `members<1` (empty camps regress;
+      surviving resident + structures stays camp); lit/fire thresholds
+      unchanged. Stage gates: survival no facility/farm/stockpile/storage;
+      camp storehouse/stockpile/storage; village/town workshop/farm/full
+      social/leisure. Events: build storehouse/workshop `{kind:"build",
+      buildingKind:"storehouse"|"workshop", entityId,name,by,byName,x,y,text}`,
+      plant `{kind:"plant", entityId:cropEid,item:"berry",...}`, harvest
+      `{kind:"harvest", entityId:cropEid, item:"berry", count:2,...}`.
+      Telemetry adds `actionTotals.deposit/withdraw/eat_from_storage/plant/
+      harvest/build_storehouse/build_workshop`, `storage {storehouses,
+      capacity,total,food,wood,stone,deposits,withdrawals,depositedUnits,
+      withdrawnUnits}`, `cropPlanted`/`cropHarvested` (cumulative),
+      `cropsPlanted`/`cropsReady` (live), `structures.storehouses/workshops`;
+      snapshot validation strict for new settlement fields/invariants
+      (storehouses==0 ⇒ capacity/total 0, storehouses>0 ⇒ capacity>0, total ≤
+      capacity), every storehouse must have valid positive-capacity
+      `LifeStorage` and `LifeStorage` on non-storehouse (e.g. villager)
+      rejected (capacity positive integer, exact stock keys/unknown rejected,
+      nonneg ints, total ≤ capacity); restore reconciles world-derived
+      settlement aggregates (`campfires/lit/shelters/shelterCapacity/
+      storehouses/storage*/workshops/crops/foodUnits`) from actual entities/
+      agents/storage/crops via deterministic four-kind clusters + nearest
+      persisted ids (clusters spanning multiple persisted settlements partition
+      structures by nearest old center so pending-merge snapshots merge
+      normally on the next cadence; stale/tampered aggregates overwritten;
+      stable `id,x,y,stage,members,stableTicks,foundedTick,stageSinceTick,tools`
+      remain saved; runtime needs/tools/food recomputed; cross-settlement
+      ownership isolated); center fallback skips only when all four structure
+      counts sum to 0, so facility-only restored settlements keep their ids;
+      build completion rechecks target-site own-center ownership;
+      offline freezes storage/settlements/planting-harvesting while base
+      `Crop` growth still advances (caveat); runtime rebuild reconciles
+      ownership/metrics and resets facility reservations/regression window.
+      Web client: HUD chip shows
+      `阶段：… · 岛民 N · 庇护所 N · [仓库 N · 工坊 N · 农田 N ·] 篝火 N`
+      (facility counts only when new fields present, totals across
+      settlements, `聚落 N` prefix, title per settlement with warehouse
+      capacity/food/wood/stone/workshops/crops; old shape fallback), storehouse
+      hover `LifeStorage` details + canvas sub-label `库存 total/capacity` (stock
+      total/capacity), new labels `build_storehouse` 建造仓库/`build_workshop`
+      建造工坊/`farm` 农耕/`stockpile` 囤货/`farming` 农耕/`storing` 收纳 and
+      `plant` 种植/`harvest` 收获 event labels/fallbacks + `build`
+      `buildingKind` (`仓库`/`工坊`) formatting; client does not display
+      building costs (content workshop cost updates automatically) and no
+      client schema contract change; observer unchanged (schema same; new
+      fields/events not traced; storehouse/workshop/crop reuse existing kinds).
+      Headless lab adds storage/crop/actionTotals keys; default probes (50
+      islanders, this probe run 0.549/0.609/0.623/0.612 ms/tick for 2/5/10/20d):
+      2d 3 camps, 50/0 members/unaffiliated, 1 storehouse/0 workshops, storage
+      total 0/deposits 0/withdrawals 0/eat 0, 0 crops, 0 leisure, 1 refuel, 10
+      campfires (10 lit)/5 shelters, 635 entities, transitions 3/0/3/0/0; 5d
+      1 camp/1 village/1 town, 49/1, 3 storehouses/2 workshops, deposits
+      5/withdrawals 10/eat 1, storage total 1 (stone 1), crops live 6/ready 4
+      (plant 6/harvest 5), 1 leisure, 53 refuels, 10 campfires (6 lit)/8
+      shelters, transitions 3/0/8/2/0, 662 entities; 10d 1 survival/2 town, 48/2,
+      3 storehouses/3 workshops, deposits 17/withdrawals 20/eat 3, storage
+      total 15 (wood 13/stone 2), live crops 8/ready 7 (plant 8/harvest 27), 28
+      leisure, 85 refuels, 10 campfires (3 lit)/13 shelters, transitions
+      3/0/10/4/0, 669 entities; 20d 1 camp/2 village/1 town, 50/0, 4
+      storehouses/4 workshops, deposits 59/withdrawals 43/eat 29, storage total
+      24 (food 5/wood 15/stone 4), live crops 17/ready 17 (plant 17/harvest 83),
+      267 leisure, 204 refuels, 12 campfires (6 lit)/18 shelters, transitions
+      4/0/16/8/0, 685 entities; all 50/50 survivors 0 NPC deaths; day10
+      `survival` settlement has 0 members/4 fires/2 shelters/1 storehouse/1
+      workshop by design and recovers to camp 5 by day20; storage food is 0 at
+      2/5/10d and 5 at 20d (eaten; stockpile keeps food reserve 1); facility
+      gates plus preference split produce all three settled stages by day 5;
+      rabbits 104–107 / boars 42–53 food-limited, wolves 8 by day 5, stone 95
+      day10/92 day20; thresholds slice tuning not full town content. Tests: 11
+      slice tests plus later facility ownership/restore/tuning tests
+      (20-day progression in group 5; group 7 has facility ownership/restore/
+      isolation tests incl pending-merge restore) in
+      `tests/survival/island-life.test.ts` (56 tests / 7 groups: 4 + 1 + 4 +
+      7 + 13 + 10 + 17; survival suite 24 files / 316 tests; full suite 103
+      files / 1082 tests per `vitest list`; full parallel run passed 1082/1082); docs
       `docs/island-life.md`, `docs/survival-validation.md`, `README.md`,
       `AGENTS.md`, `docs/evolution-trace.md`, `docs/deployment.md`.
 
@@ -449,6 +583,6 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 3. Phase 2.1–2.5 (economy, interiors, visitor interaction, hazards, LLM depth)
 4. Phase 3.1–3.6 (observability, RBAC, persistence, sharding, LOD, protocol)
 5. Phase 4.1–4.4 (town interactive client, MCP/bot, polish, Godot sync)
-6. Phase 6.1–6.5 (survival content) interleaved when independent
+6. Phase 6.1–6.6 (survival content) interleaved when independent
 7. Final audit: full test/typecheck/build/sdk check, docs/screenshots refresh, long-run
    default lab and soak run, release notes.
