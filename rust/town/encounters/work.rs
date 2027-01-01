@@ -214,7 +214,7 @@ impl Town {
                     o.receipt(tick, activity, result.is_ok());
                 }
                 if !r.body.alive() {
-                    r.stop(s);
+                    r.stop(s, tick);
                 } else {
                     if result.is_err() {
                         r.activity = Blocked;

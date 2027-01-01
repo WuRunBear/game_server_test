@@ -5,7 +5,7 @@ mod exposure;
 pub(super) use exposure::ClimateLog;
 use serde_json::{Value, json};
 
-const ADULT: u16 = 18;
+pub(super) const ADULT: u16 = 18;
 const GESTATION: u64 = 6;
 const BIRTH_COST: u16 = 4;
 
@@ -149,7 +149,7 @@ impl Kin {
         let id = |i| format!("resident-{}", i + 1);
         json!({"parents":self.parents.map(|a|a.map(id)),"partner":self.partner.map(id),"due":self.due})
     }
-    fn related(&self, i: usize, other: &Self, j: usize) -> bool {
+    pub(super) fn related(&self, i: usize, other: &Self, j: usize) -> bool {
         self.parents.is_some_and(|a| {
             a.contains(&j)
                 || other
@@ -162,7 +162,7 @@ impl Resident {
     pub fn house(&self) -> Option<usize> {
         self.kin.house
     }
-    fn settled(&self) -> bool {
+    pub(super) fn settled(&self) -> bool {
         self.body.alive()
             && self.body.vital.age >= ADULT
             && self.body.hunger < 5
@@ -170,9 +170,9 @@ impl Resident {
             && self.body.vital.health >= 70
             && self.motion.goal.is_none()
     }
-    pub fn stop(&mut self, s: &mut EcologySave) {
+    pub fn stop(&mut self, s: &mut EcologySave, tick: u64) {
         if let Some(o) = &mut self.outlook {
-            o.stop();
+            o.stop(tick);
         }
         self.order = None;
         self.plan = None;
@@ -286,6 +286,11 @@ impl Town {
                     && a.motion.position.distance_squared(b.motion.position) <= 45. * 45.
             };
             let Some(j) = a.kin.partner else {
+                // Pioneer relationships form through encounters. A shared
+                // address or proximity at the day boundary is not consent.
+                if self.stores.scattered() {
+                    continue;
+                }
                 let candidate = self
                     .residents
                     .iter()

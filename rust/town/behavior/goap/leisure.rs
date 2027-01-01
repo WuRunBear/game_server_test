@@ -45,6 +45,7 @@ impl Decision<'_> {
             let listening = other.body.working.is_some_and(|w| {
                 w.action.leisure() && w.ends_at >= self.tick + walk + daily::TOGETHER
             });
+            let desire = desire + self.interest_in(i);
             if !listening
                 && (desire < 62
                     || other.body.ready_at > self.tick + walk + 30

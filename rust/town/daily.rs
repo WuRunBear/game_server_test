@@ -443,6 +443,9 @@ impl Town {
                         person.needs.remember(companion, tick, action, heard);
                     }
                 }
+                if remember && (w.action == Chat || a == Chat) {
+                    self.after_conversation(i, j, tick);
+                }
             }
         }
     }

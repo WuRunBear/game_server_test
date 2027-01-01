@@ -109,6 +109,14 @@ impl Housing {
         self.last_move.is_some_and(|m| m.tick >= tick)
     }
 
+    pub(super) fn at_risk(&self) -> bool {
+        self.risk >= WARNING
+    }
+
+    pub(super) fn moves(&self) -> u64 {
+        self.moves
+    }
+
     pub(super) fn displaced(&self) -> bool {
         self.risk >= WARNING || self.refuge.is_some()
     }
@@ -126,6 +134,7 @@ impl goap::Outlook {
         carried: u16,
         tick: u64,
     ) {
+        self.address_changed(old, new, tick);
         let h = &mut self.housing;
         if let Some(from) = old {
             h.moves += 1;
@@ -193,7 +202,7 @@ impl Decision<'_> {
                 .r
                 .outlook
                 .as_ref()
-                .is_some_and(|o| o.housing.risk >= WARNING)
+                .is_some_and(|o| o.housing.at_risk() || o.seeking_home())
     }
 
     pub(super) fn avoiding_home(&self) -> bool {
@@ -202,7 +211,7 @@ impl Decision<'_> {
                 .r
                 .outlook
                 .as_ref()
-                .is_some_and(|o| o.housing.displaced())
+                .is_some_and(|o| o.housing.displaced() || o.seeking_home())
     }
 
     // Only sample nearby terrain in sight. A dry island in a depression

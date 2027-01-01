@@ -762,7 +762,7 @@ impl Town {
             })).collect();
         }
         if let Some(o) = &r.outlook {
-            observation["outlook"] = o.view(s.seed, index);
+            observation["outlook"] = o.view(s.seed, index, r);
         }
         observation["strategy"] = self.preparedness(s, tick, index, true);
         observation["weather"] = self.sky(tick);
@@ -912,6 +912,9 @@ impl Town {
             );
             if pioneers && r.body.alive() {
                 r.watch_home(s, tick);
+                if pulse {
+                    r.review_tasks(s, tick, i);
+                }
             }
             if danger && let Some(o) = &mut r.outlook {
                 o.changed(tick);
@@ -920,7 +923,7 @@ impl Town {
                 due.push(i);
             }
             if !r.body.alive() {
-                r.stop(s);
+                r.stop(s, tick);
             } else if !moving
                 && ((r.body.hunger != hunger && r.body.ready_at <= tick)
                     || danger && r.activity != Blocked

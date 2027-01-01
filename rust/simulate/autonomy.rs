@@ -12,6 +12,17 @@ const GOALS: &[&str] = &[
     "build", "work", "rest", "relocate",
 ];
 
+// A paused task still belongs to one resident. Successful courtship counts
+// couples, while the other outcomes count individual tasks across all days.
+const TASK_COUNTS: [&str; 3] = ["courtship", "resettle", "paused"];
+const TASK_TOTALS: [&str; 4] = ["paired", "rehoused", "expired", "dropped"];
+
+#[derive(Default)]
+struct Previous {
+    goals: [u64; GOALS.len()],
+    tasks: [u64; TASK_TOTALS.len()],
+}
+
 // Activity counts survive deaths. Needs and proficiency are living means.
 // active and multiStep describe plans still underway at the sampling instant.
 const GROUPS: &[(&str, &[&str])] = &[
@@ -101,10 +112,14 @@ fn header() -> String {
         names.push_str(",goal_");
         names.push_str(key);
     }
+    for key in TASK_COUNTS.into_iter().chain(TASK_TOTALS) {
+        names.push_str(",task_");
+        names.push_str(key);
+    }
     names
 }
 
-fn values(row: &Value, previous: &mut [u64; GOALS.len()]) -> Result<Vec<u64>, String> {
+fn values(row: &Value, previous: &mut Previous) -> Result<Vec<u64>, String> {
     let mut result = Vec::new();
     for &(section, keys) in GROUPS {
         let source = if section.is_empty() {
@@ -128,29 +143,58 @@ fn values(row: &Value, previous: &mut [u64; GOALS.len()]) -> Result<Vec<u64>, St
     let goals = row["autonomy"]["goals"]
         .as_object()
         .ok_or("missing goal totals")?;
+    let mut next = Previous::default();
     let mut kinds = 0;
-    for (&key, previous_count) in GOALS.iter().zip(previous.iter_mut()) {
+    for (i, &key) in GOALS.iter().enumerate() {
         let count = match goals.get(key) {
             None => 0,
             Some(n) => n
                 .as_u64()
                 .ok_or_else(|| format!("invalid goal count for {key}"))?,
         };
-        if count < *previous_count {
+        if count < previous.goals[i] {
             return Err(format!("goal count regressed for {key}"));
         }
-        kinds += u64::from(count > *previous_count);
-        *previous_count = count;
+        kinds += u64::from(count > previous.goals[i]);
+        next.goals[i] = count;
     }
     result.push(kinds);
-    result.extend_from_slice(previous);
+    result.extend_from_slice(&next.goals);
+
+    let tasks = &row["autonomy"]["tasks"];
+    let read = |key: &str| {
+        tasks[key]
+            .as_u64()
+            .ok_or_else(|| format!("invalid census field autonomy.tasks.{key}"))
+    };
+    let mut current = [0; TASK_COUNTS.len()];
+    for (key, count) in TASK_COUNTS.into_iter().zip(&mut current) {
+        *count = read(key)?;
+    }
+    let [courtship, resettle, paused] = current;
+    let active = courtship
+        .checked_add(resettle)
+        .ok_or("task count overflow")?;
+    if paused > active || active > row["residents"].as_u64().ok_or("missing residents")? {
+        return Err("inconsistent active task counts".into());
+    }
+    result.extend(current);
+    for (i, key) in TASK_TOTALS.into_iter().enumerate() {
+        let count = read(key)?;
+        if count < previous.tasks[i] {
+            return Err(format!("task count regressed for {key}"));
+        }
+        next.tasks[i] = count;
+    }
+    result.extend(next.tasks);
+    *previous = next;
     Ok(result)
 }
 
 pub(super) fn run(args: &[String], mut out: impl Write) -> Result<(), Box<dyn std::error::Error>> {
     let (days, name) = options(args)?;
     let mut town = World::open(name, "town", 128, None)?;
-    let mut previous = [0; GOALS.len()];
+    let mut previous = Previous::default();
     for day in 0..=days {
         if day > 0 {
             town.advance_empty(CYCLE)?;
@@ -199,7 +243,7 @@ mod tests {
     fn counts_goal_kinds_only_on_days_with_real_completions() {
         let town = World::open("town-pioneers", "town", 128, None).unwrap();
         let mut row = town.town_census().unwrap();
-        let mut previous = [0; GOALS.len()];
+        let mut previous = Previous::default();
         let labels = header();
         let index = |name| labels.split(',').position(|s| s == name).unwrap();
         let initial = values(&row, &mut previous).unwrap();
@@ -214,6 +258,40 @@ mod tests {
         let tomorrow = values(&row, &mut previous).unwrap();
         assert_eq!(tomorrow[index("goalKindsToday")], 0);
         row["autonomy"]["goals"]["clean"] = json!(0);
+        assert!(values(&row, &mut previous).is_err());
+    }
+
+    #[test]
+    fn task_columns_separate_live_intentions_from_cumulative_outcomes() {
+        let town = World::open("town-pioneers", "town", 128, None).unwrap();
+        let mut row = town.town_census().unwrap();
+        let mut previous = Previous::default();
+        assert!(header().ends_with(concat!(
+            "goal_relocate,task_courtship,task_resettle,task_paused,task_paired,",
+            "task_rehoused,task_expired,task_dropped"
+        )));
+        row["autonomy"]["tasks"] = json!({
+            "courtship": 15, "resettle": 4, "paused": 9,
+            "paired": 1, "rehoused": 2, "expired": 3, "dropped": 5
+        });
+        let data = values(&row, &mut previous).unwrap();
+        assert_eq!(&data[data.len() - 7..], &[15, 4, 9, 1, 2, 3, 5]);
+        row["autonomy"]["tasks"]["courtship"] = json!(5);
+        values(&row, &mut previous).unwrap();
+        for (key, bad) in [
+            ("courtship", json!(297)),
+            ("resettle", json!(u64::MAX)),
+            ("paused", json!(10)),
+            ("paired", json!(0)),
+            ("rehoused", json!(-1)),
+            ("expired", Value::Null),
+            ("dropped", json!(4)),
+        ] {
+            let mut corrupt = row.clone();
+            corrupt["autonomy"]["tasks"][key] = bad;
+            assert!(values(&corrupt, &mut previous).is_err(), "{key}");
+        }
+        row["autonomy"].as_object_mut().unwrap().remove("tasks");
         assert!(values(&row, &mut previous).is_err());
     }
 }

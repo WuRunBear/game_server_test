@@ -37,7 +37,11 @@ fn a_sighting_is_not_a_reservation_or_an_edible_receipt() {
         assert_eq!(plan.steps, [Contact(Hunt, target), Do(Eat)]);
         t.start_plan(s, i, 0, plan);
         assert_eq!(t.residents[i].body.carrying, 0);
-        let view = t.residents[i].outlook.as_ref().unwrap().view(s.seed, i);
+        let view = t.residents[i]
+            .outlook
+            .as_ref()
+            .unwrap()
+            .view(s.seed, i, &t.residents[i]);
         assert_eq!(view["animal"], json!(target));
         assert_eq!(view["steps"], json!(["hunt", "eat"]));
     }

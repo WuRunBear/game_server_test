@@ -31,7 +31,7 @@ impl crate::World {
                         // not make past moves or immersions disappear.
                         floods += r.body.climate_log.floods;
                         if let Some(o) = &r.outlook {
-                            let view = o.view(s.seed, group * size + slot);
+                            let view = o.view(s.seed, group * size + slot,r);
                             let total = |key: &str| view["housing"][key].as_u64().unwrap_or(0);
                             evacuations += total("evacuations");
                             moves += total("moves");
@@ -105,7 +105,7 @@ mod tests {
             r.body.climate_log.floods = 2;
             r.body.exposure.air = 0;
             r.body.die(s, r.motion.position, 1, life::Death::Drowned);
-            r.stop(s);
+            r.stop(s, 1);
         }
         let before = w.save();
         let rows = w.town_landing_census().unwrap();

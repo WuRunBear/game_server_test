@@ -232,6 +232,7 @@ impl Decision<'_> {
         self.work_options(&mut ops);
         self.free_time(&mut ops);
         self.animal_options(town, &mut ops);
+        self.weigh_task(&mut ops);
         self.sources(&mut ops);
         self.pantry_options(&mut ops);
         search::solve(self, &ops, 8)

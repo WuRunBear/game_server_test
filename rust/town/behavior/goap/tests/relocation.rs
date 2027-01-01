@@ -448,3 +448,54 @@ fn a_flat_flood_can_take_multiple_visible_legs_without_changing_house() {
     r.outlook = serde_json::from_value(corrupt).unwrap();
     assert!(t.restore_plans(23, 100).is_err());
 }
+
+#[test]
+fn a_dangerous_address_displaces_a_personal_aim_until_safety_is_observed_or_a_move_finishes() {
+    let mut w = fresh();
+    let (t, s) = parts(&mut w);
+    let (old, new) = houses(t, s);
+    let r = &mut t.residents[0];
+    r.body.needs.company = 100;
+    r.review_tasks(s, 60, 0);
+    assert_eq!(t.autonomy_summary()["tasks"]["courtship"], 1);
+    s.cells[old][4] = 11;
+    let r = &mut t.residents[0];
+    r.watch_home(s, 120);
+    r.review_tasks(s, 120, 0);
+    assert_eq!(t.autonomy_summary()["tasks"]["dropped"], 1);
+    assert_eq!(t.autonomy_summary()["tasks"]["resettle"], 1);
+    t.restore_plans(25, 120).unwrap();
+    let mut stay = t.clone();
+    s.cells[old][4] = 0;
+    let r = &mut stay.residents[0];
+    for tick in (140..=240).step_by(20) {
+        r.watch_home(s, tick);
+    }
+    r.review_tasks(s, 240, 0);
+    assert_eq!(r.house(), Some(old));
+    assert_eq!(stay.autonomy_summary()["tasks"]["dropped"], 2);
+    assert_eq!(stay.autonomy_summary()["tasks"]["rehoused"], 0);
+    stay.restore_plans(25, 240).unwrap();
+
+    // Even a selected plan and arrival at a dry hut cannot change the address.
+    let d = t.decision(s, 121, 0);
+    let mut ops = [offer(Settle, Some(travel::at(new, s.cols)), 72)];
+    d.weigh_task(&mut ops);
+    assert!(ops[0].urgency > 72);
+    let plan = solve(&d, &ops, 8).unwrap();
+    t.start_plan(s, 0, 121, plan);
+    let r = &mut t.residents[0];
+    while r.motion.goal.is_some() {
+        r.walk(s);
+    }
+    r.outlook.as_mut().unwrap().receipt(150, Walk, true);
+    assert!(t.continue_plan(s, 0, 151));
+    let mut copy: Town = serde_json::from_value(json!(&*t)).unwrap();
+    copy.restore_plans(25, 152).unwrap();
+    assert_eq!(copy.autonomy_summary()["tasks"]["rehoused"], 0);
+    assert!(complete(&mut copy, s, Settle, 231));
+    assert_eq!(copy.residents[0].house(), Some(new));
+    assert_eq!(copy.autonomy_summary()["tasks"]["rehoused"], 1);
+    assert_eq!(copy.autonomy_summary()["tasks"]["resettle"], 0);
+    copy.restore_plans(25, 231).unwrap();
+}

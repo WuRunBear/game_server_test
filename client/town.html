@@ -250,12 +250,12 @@ dialog span{font-size:13px;color:#c5d7c9}
 #journal summary{cursor:pointer;color:var(--forest)}
 #journal details small{display:block;font-size:12px;padding-top:4px}
 #journal #dailyTotals{background:#e9f3f5}
-#planSummary{margin:5px 0;padding:6px 0;border-top:1px solid #bdd7d6;border-bottom:1px solid #bdd7d6}
-#planSummary b{font-size:12px;color:#175969}
+#planSummary,#taskSummary{margin:5px 0;padding:6px 0;border-top:1px solid #bdd7d6}
+#planSummary b,#taskSummary b{font-size:12px;color:#175969}
 #planSummary #goalRecords:empty,#journal #peerCount:empty{display:none}
-#visibleGoals:not([hidden]){display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 7px}
-#visibleGoals button{font-size:12px;font-weight:500;padding:3px 7px;background:#fff;border:1px solid #c8dcde;color:#125264}
-#visibleGoals button[aria-pressed=true]{background:#226c79;color:#fff}
+.followGroups{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 7px}
+.followGroups button{font-size:12px;font-weight:500;padding:3px 7px;background:#fff;border:1px solid #c8dcde;color:#125264}
+.followGroups button[aria-pressed=true]{background:#226c79;color:#fff}
 #barterDetail{margin-top:7px;padding-top:6px;border-top:1px solid #42675d;white-space:pre-line;color:#ffdf9d;font-size:13px}
 #barterDetail:empty{display:none}
 #contactOptions:not([hidden]){display:flex;gap:6px;align-items:center;margin:8px 0 3px;color:var(--muted);font-size:12px}
@@ -280,6 +280,10 @@ dialog span{font-size:13px;color:#c5d7c9}
 #recentOne{color:#caeed2;font-size:13px;margin-top:6px}
 #forecast:empty,#recentOne:empty{display:none}
 #subject #unpin{background:#31564e}
+#personalTask{margin-top:8px;border-left:3px solid #9bdde5;padding-left:9px;font-size:13px}
+#taskName{color:#b5eaf1}
+#personalTask small{display:block;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+#personalTask small:empty,#taskName:empty{display:none}
 #outlook{margin:8px 0;padding:9px 11px;background:#214e45;border-radius:7px;font-size:13px}
 #outlook .title{gap:8px;color:#ffdf9d}
 #goalUrgency{font-size:12px;font-variant-numeric:tabular-nums}
@@ -839,7 +843,12 @@ body.wide-map article #map~*{display:none!important}
           <small id="refugeNote" title="绿色虚线连向这次选定的避险点，实际行程可能改变"></small>
           <small id="lastMove"></small>
         </div>
-        <div id="outlook" hidden aria-label="居民计划">
+        <div id="personalTask" hidden aria-label="居民长期打算">
+          <b id="taskName"></b>
+          <small id="taskContext"></small>
+          <small id="taskHistory"></small>
+        </div>
+        <div id="outlook" hidden aria-label="居民当前计划">
           <div class="title"><b id="goalName"></b><span id="goalUrgency"></span></div>
           <small id="goalContext"></small>
           <small id="goalPeer"></small>
@@ -912,6 +921,14 @@ body.wide-map article #map~*{display:none!important}
         </details>
         <details id="dailyTotals" hidden>
           <summary>居民日常　<span id="dailyCount"></span></summary>
+          <div id="taskSummary" hidden>
+            <b id="activeTasks"></b>
+            <small id="taskResults"></small>
+            <div id="taskPicker" hidden>
+              <small>镜头内的长期打算 · 点选跟踪，再点换人</small>
+              <div id="visibleTasks" class="followGroups"></div>
+            </div>
+          </div>
           <div id="planSummary" hidden>
             <b id="activePlans"></b>
             <small id="planResults"></small>
@@ -919,7 +936,7 @@ body.wide-map article #map~*{display:none!important}
           </div>
           <div id="goalPicker" hidden>
             <small>镜头内的计划 · 点目标跟随居民，再点可换人</small>
-            <div id="visibleGoals"></div>
+            <div id="visibleGoals" class="followGroups"></div>
           </div>
           <small id="dailyBreakdown"></small>
           <small id="dailyAverage"></small>
@@ -1429,7 +1446,7 @@ function clearMap() {
   $('farmTotals').hidden=$('gardenPlot').hidden=$('farmHere').hidden=$('fieldActions').hidden=true;
   $('farmTotals').open=$('gardenPlot').open=false;
   $('dailyActions').hidden=$('myNeeds').hidden=$('subjectNeeds').hidden=true;
-  $('goalPicker').hidden=$('outlook').hidden=true;
+  $('goalPicker').hidden=$('outlook').hidden=$('taskPicker').hidden=$('personalTask').hidden=true;
   for(const id of ['outing','myOuting','dailyTip','styleSummary','strategySummary'])text(id,'');
   $('crops').replaceChildren();
   $('portionList').replaceChildren();
@@ -2792,6 +2809,8 @@ const goalNames={
 };
 const focusNames={craft:'手艺',fitness:'锻炼',company:'交友',clean:'整洁'};
 const goalResultLabels={done:'达成',failed:'未完成',changed:'改了主意',missed:'错过机会'};
+const taskNames={courtship:'寻找伴侣',resettle:'另寻住处'};
+const taskResultLabels={done:'已达成',expired:'已到期',dropped:'已放下'};
 const planStamp=t=>'第 '+Math.floor(t/1200)+' 天 '+daySeconds(t)+' 秒';
 const abilityText=n=>n?.skill!=null && n.fitness!=null?'手艺 '+n.skill+' · 体能 '+n.fitness:'';
 const plannedGoal=e=>e?.exposure?.alive!==false && goalNames[e?.outlook?.goal];
@@ -2853,7 +2872,30 @@ function showActionExperience(e) {
   }));
 }
 $('actionExperience').ontoggle=()=>showActionExperience(subjects.get(pinned));
+function showPersonalTask(e){
+  const p=e.kind==='resident' && e.outlook;
+  const task=e.exposure?.alive!==false && p?.task,last=p?.lastTask;
+  $('personalTask').hidden=!task && !last;
+  if(!task && !last)return;
+  // The peer is one person's interest. Never infer the other's choice.
+  const who=id=>{
+    const other=subjects.get(id);
+    return (other?.name && inView(other)?other.name:'居民')+' '+shortId(id);
+  };
+  const day=t=>'第 '+Math.floor(t/1200)+' 天';
+  const title=task && taskNames[task.kind];
+  text('taskName',title?'长期打算 · '+title+(task.paused?' · 暂缓':''):'');
+  const context=task?.kind==='courtship'
+    ?(task.peer?'想多了解'+who(task.peer):'希望结识合适的人')+'，需双方愿意'
+    :task?.home?'原住处 '+task.home:'';
+  text('taskContext',task?[context,day(task.since)+'起，'+day(task.until)+'到期'].filter(Boolean).join(' · '):'');
+  const result=last?.result==='done' && last.kind==='courtship' && last.peer
+    ?'与'+who(last.peer)+'结为伴侣'
+    :last && (taskNames[last.kind] || '长期打算')+(taskResultLabels[last.result] || '结束');
+  text('taskHistory',last?'上次 · '+day(last.tick)+' · '+result:'');
+}
 function showOutlook(e) {
+  showPersonalTask(e);
   const p=e.outlook;
   $('outlook').hidden=!p || e.kind!=='resident';
   const active=!$('outlook').hidden && plannedGoal(e);
@@ -2861,7 +2903,7 @@ function showOutlook(e) {
   showAssessment(active && p.assessment);
   if($('outlook').hidden)return;
   const steps=active?p.steps:[];
-  text('goalName',active?'打算'+active:e.exposure?.alive===false?'计划已停止':'暂无计划');
+  text('goalName',active?'眼下 · '+active:e.exposure?.alive===false?'计划已停止':'暂无短期计划');
   text('goalUrgency',active?'紧迫度 '+p.urgency+'/100':'');
   text('goalContext',active?goalContext(e):'');
   const target=p.animal || p.peer,other=subjects.get(target);
@@ -2922,33 +2964,46 @@ function showHousingTotals(h,evacuating,moved){
   }
 }
 // Reuse buttons so a resident changing plans doesn't take keyboard focus away.
-const goalButtons=new Map();
-for(const [goal,label] of Object.entries(goalNames)){
-  const button=make('button',label);
-  button.dataset.goal=goal;
-  button.onclick=followGroup;
-  $('visibleGoals').append(button);
-  goalButtons.set(goal,button);
-}
-function showVisibleGoals(){
-  if(archives || !$('dailyTotals').open)return;
-  const groups=new Map();
-  for(const e of subjects.values()){
-    if(e.kind!=='resident' || !plannedGoal(e) || !inView(e))continue;
-    const goal=e.outlook.goal;
-    if(!groups.has(goal))groups.set(goal,[]);
-    groups.get(goal).push(e.id);
+function groupButtons(container,field,names){
+  const buttons=new Map();
+  for(const [key,label] of Object.entries(names)){
+    const button=make('button',label);
+    button.dataset[field]=key;
+    button.onclick=followGroup;
+    $(container).append(button);
+    buttons.set(key,button);
   }
-  $('goalPicker').hidden=groups.size===0;
-  for(const [goal,b] of goalButtons){
-    b.members=groups.get(goal);
+  return buttons;
+}
+const goalButtons=groupButtons('visibleGoals','goal',goalNames);
+const taskButtons=groupButtons('visibleTasks','task',taskNames);
+function showGroupButtons(id,buttons,names,groups){
+  $(id).hidden=groups.size===0;
+  for(const [key,b] of buttons){
+    b.members=groups.get(key);
     const hidden=!b.members;
     if(b.hidden!==hidden)b.hidden=hidden;
     if(!b.members)continue;
-    const label=goalNames[goal]+' '+b.members.length,pressed=String(b.members.includes(pinned));
+    const label=names[key]+' '+b.members.length,pressed=String(b.members.includes(pinned));
     if(b.textContent!==label)b.textContent=label;
     if(b.getAttribute('aria-pressed')!==pressed)b.setAttribute('aria-pressed',pressed);
   }
+}
+function showVisibleGoals(){
+  if(archives || !$('dailyTotals').open)return;
+  const goals=new Map(),tasks=new Map();
+  const add=(groups,key,id)=>{
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(id);
+  };
+  for(const e of subjects.values()){
+    if(e.kind!=='resident' || e.exposure?.alive===false || !inView(e))continue;
+    if(plannedGoal(e))add(goals,e.outlook.goal,e.id);
+    const kind=e.outlook?.task?.kind;
+    if(taskButtons.has(kind))add(tasks,kind,e.id);
+  }
+  showGroupButtons('goalPicker',goalButtons,goalNames,goals);
+  showGroupButtons('taskPicker',taskButtons,taskNames,tasks);
 }
 $('dailyTotals').ontoggle=showVisibleGoals;
 function outing(n){
@@ -2993,14 +3048,20 @@ $('companions').ontoggle=()=>showCompanions(subjects.get(pinned));
 function dailySummary(t,plans) {
   $('dailyTotals').hidden=$('dailyFilter').hidden=!t;
   $('planSummary').hidden=!plans;
+  const tasks=plans?.tasks;
+  $('taskSummary').hidden=!tasks;
   if(!t){
     if(observation.filter==='daily'){observation.filter='all';showLog()}
     return;
   }
-  text('dailyCount','找伴 '+t.visits+' 次 · 结伴 '+t.shared+' 人次');
+  if(tasks){
+    text('activeTasks','全镇长期打算 · 寻找伴侣 '+tasks.courtship+' 人 · 另寻住处 '+tasks.resettle+' 人');
+    text('taskResults','其中暂缓 '+tasks.paused+' 人。累计结成伴侣 '+tasks.paired+' 对 · 另寻住处成功 '+tasks.rehoused+' 次 · 到期 '+tasks.expired+' 次 · 放下 '+tasks.dropped+' 次');
+  }
+  text('dailyCount','拜访 '+t.visits+' 次 · 共同活动 '+t.shared+' 人次');
   if(plans){
     const changed=plans.abandoned-plans.failed-plans.missed;
-    text('activePlans','全镇进行中 '+plans.active+' 项 · 其中 '+plans.multiStep+' 项还需多步');
+    text('activePlans','全镇短期计划 '+plans.active+' 项 · 其中 '+plans.multiStep+' 项还需多步');
     text('planResults','累计完成 '+plans.completed+' 项 · 改变打算 '+changed+' 次 · 受阻 '+plans.failed+' 次 · 错过机会 '+plans.missed+' 次');
     const records=Object.entries(plans.goals).filter(([key,n])=>goalNames[key] && n>0);
     text('goalRecords',records.length?'达成目标　'+records.map(([key,n])=>goalNames[key]+' '+n).join(' · '):'');

@@ -10,6 +10,7 @@ mod validation;
 use experience::Experience;
 mod leisure;
 mod search;
+mod tasks;
 #[cfg(test)]
 mod tests;
 mod wishes;
@@ -159,6 +160,8 @@ struct Last {
 #[serde(deny_unknown_fields)]
 pub(in crate::town) struct Outlook {
     plan: Option<Plan>,
+    #[serde(default, skip_serializing_if = "tasks::Journal::empty")]
+    tasks: tasks::Journal,
     #[serde(default, skip_serializing_if = "Experience::empty")]
     experience: Experience,
     #[serde(default, skip_serializing_if = "housing::Housing::empty")]
@@ -229,17 +232,19 @@ impl Outlook {
     pub(super) fn changed(&mut self, tick: u64) {
         self.end(tick, ResultKind::Changed)
     }
-    pub(in crate::town) fn stop(&mut self) {
+    pub(in crate::town) fn stop(&mut self, tick: u64) {
         self.plan = None;
+        self.tasks.cancel(tick);
         self.housing.stop();
     }
-    pub(in crate::town) fn view(&self, seed: u32, i: usize) -> Value {
+    pub(in crate::town) fn view(&self, seed: u32, i: usize, r: &Resident) -> Value {
         let active = self.plan.as_ref();
         let steps: Vec<_> = active
             .iter()
             .flat_map(|p| p.steps.iter().map(|x| x.action()))
             .collect();
         json!({"goal":active.map(|p|p.goal),"steps":steps,"peer":active.and_then(|p|p.peer).map(|i|format!("resident-{}",i+1)),
+            "task": self.tasks.view(r), "lastTask":self.tasks.last_view(),
             "animal":active.and_then(|p|p.steps.iter().find_map(Step::target)),
             "since":active.map(|p|p.since),"cost":active.map(|p|p.cost),"urgency":active.map(|p|p.urgency),
             "assessment":active.and_then(|p|p.assessment.map(|a|a.view(p.cost))),
@@ -305,6 +310,7 @@ impl Outlook {
 impl Town {
     pub(in crate::town) fn restore_plans(&mut self, version: u8, tick: u64) -> Result<(), String> {
         let n = self.residents.len();
+        self.validate_tasks(version, tick)?;
         for (i, r) in self.residents.iter_mut().enumerate() {
             if r.outlook.is_some() != (version >= 20)
                 || r.outlook.as_ref().is_some_and(|o| {
@@ -342,7 +348,7 @@ impl Town {
             completed += o.completed();
         }
         json!({"active":active,"multiStep":multi,"completed":completed,"abandoned":abandoned,
-            "failed":failed,"missed":missed,"goals":goals,"housing":self.housing_summary()})
+            "failed":failed,"missed":missed,"goals":goals,"housing":self.housing_summary(),"tasks":self.task_summary()})
     }
 }
 

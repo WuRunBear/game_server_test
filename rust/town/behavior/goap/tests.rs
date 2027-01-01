@@ -304,10 +304,11 @@ fn the_first_day_has_distinct_motives_without_assigning_jobs() {
         .position(|r| r.outlook.as_ref().unwrap().busy())
         .unwrap();
     let vision = t.observe(s, 85, active, false).unwrap();
-    let public = t.residents[active]
-        .outlook
-        .as_ref()
-        .unwrap()
-        .view(s.seed, active);
+    let public =
+        t.residents[active]
+            .outlook
+            .as_ref()
+            .unwrap()
+            .view(s.seed, active, &t.residents[active]);
     assert_eq!(vision["outlook"], public);
 }
