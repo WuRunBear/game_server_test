@@ -73,9 +73,11 @@ impl Decision<'_> {
 
     // An earlier flood is a warning, not a permanent ban on the site.
     pub(super) fn threatened_home(&self) -> bool {
-        self.r
-            .house()
-            .is_some_and(|h| self.remembered_risk(travel::at(h, self.s.cols)) >= 60)
+        self.housing_warning()
+            || self
+                .r
+                .house()
+                .is_some_and(|h| self.remembered_risk(travel::at(h, self.s.cols)) >= 60)
     }
     pub(super) fn dry_out(&self) -> Option<Intent> {
         let b = &self.r.body;
@@ -132,7 +134,8 @@ impl Decision<'_> {
             if let Some(task) = self.share() {
                 return Some(task);
             }
-            if !self.threatened_home()
+            if !self.avoiding_home()
+                && !self.threatened_home()
                 && self.clear_path(home)
                 && self.site(home).check(self.s, self.stores, b, Store).is_ok()
             {

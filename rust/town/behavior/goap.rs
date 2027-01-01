@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
+mod relocation;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -26,6 +27,7 @@ enum Goal {
     Build,
     Work,
     Shelter,
+    Relocate,
 }
 
 fn purpose(a: Action) -> Option<Goal> {
@@ -109,6 +111,8 @@ struct Last {
 #[serde(deny_unknown_fields)]
 pub(in crate::town) struct Outlook {
     plan: Option<Plan>,
+    #[serde(default, skip_serializing_if = "housing::Housing::empty")]
+    pub(super) housing: housing::Housing,
     // A bounded diary. Per goal keep a count and the most recent success.
     done: BTreeMap<Goal, (u64, u64)>,
     failed: u64,
@@ -173,6 +177,7 @@ impl Outlook {
     }
     pub(in crate::town) fn stop(&mut self) {
         self.plan = None;
+        self.housing.stop();
     }
     pub(in crate::town) fn view(&self, seed: u32, i: usize) -> Value {
         let active = self.plan.as_ref();
@@ -182,9 +187,10 @@ impl Outlook {
             .collect();
         json!({"goal":active.map(|p|p.goal),"steps":steps,"peer":active.and_then(|p|p.peer).map(|i|format!("resident-{}",i+1)),
             "since":active.map(|p|p.since),"cost":active.map(|p|p.cost),"urgency":active.map(|p|p.urgency),
-            "focus":interest(seed,i),"completed":self.completed(),"abandoned":self.abandoned(),"last":self.last})
+            "focus":interest(seed,i),"housing":self.housing.view(),"completed":self.completed(),"abandoned":self.abandoned(),"last":self.last})
     }
-    fn valid(&self, r: &Resident, me: usize, count: usize, tick: u64, cols: usize) -> bool {
+    fn valid(&self, r: &Resident, me: usize, count: usize, tick: u64, stores: &Stores) -> bool {
+        let cols = stores.cols();
         if [self.changed, self.failed, self.missed]
             .iter()
             .any(|&n| n > tick)
@@ -224,7 +230,11 @@ impl Outlook {
             || p.peer.is_some_and(|j| {
                 j >= count || j == me || !matches!(p.goal, Goal::Company | Goal::Care)
             })
-            || p.steps.last().and_then(|s| purpose(s.action())) != Some(p.goal)
+            || if p.goal == Goal::Relocate {
+                !p.valid_move(r, stores)
+            } else {
+                p.steps.last().and_then(|s| purpose(s.action())) != Some(p.goal)
+            }
             || r.body
                 .working
                 .is_some_and(|w| p.steps[0] != Step::Do(w.action))
@@ -247,7 +257,11 @@ impl Outlook {
                     at = to;
                 }
                 Step::Do(a) => {
-                    if purpose(a).is_none() || k + 1 < p.steps.len() && !search::preparation(a) {
+                    if purpose(a).is_none()
+                        || k + 1 < p.steps.len()
+                            && p.goal != Goal::Relocate
+                            && !search::preparation(a)
+                    {
                         return false;
                     }
                 }
@@ -258,18 +272,18 @@ impl Outlook {
 }
 
 impl Town {
-    pub(in crate::town) fn restore_plans(
-        &mut self,
-        version: u8,
-        tick: u64,
-        cols: usize,
-    ) -> Result<(), String> {
+    pub(in crate::town) fn restore_plans(&mut self, version: u8, tick: u64) -> Result<(), String> {
         let n = self.residents.len();
         for (i, r) in self.residents.iter_mut().enumerate() {
             if r.outlook.is_some() != (version >= 20)
-                || r.outlook
-                    .as_ref()
-                    .is_some_and(|o| !o.valid(r, i, n, tick, cols))
+                || r.outlook.as_ref().is_some_and(|o| {
+                    !o.valid(r, i, n, tick, &self.stores)
+                        || !o.housing.valid(r, &self.stores, tick, version)
+                        || version < 22
+                            && (o.plan.as_ref().is_some_and(|p| p.goal == Goal::Relocate)
+                                || o.last.is_some_and(|l| l.goal == Goal::Relocate)
+                                || o.done.contains_key(&Goal::Relocate))
+                })
             {
                 return Err(format!("invalid resident plan {}", i + 1));
             }
@@ -297,7 +311,7 @@ impl Town {
             completed += o.completed();
         }
         json!({"active":active,"multiStep":multi,"completed":completed,"abandoned":abandoned,
-            "failed":failed,"missed":missed,"goals":goals})
+            "failed":failed,"missed":missed,"goals":goals,"housing":self.housing_summary()})
     }
 }
 
@@ -352,12 +366,15 @@ impl Town {
             .filter(|_| matches!(plan.steps.get(1), Some(Step::Do(Chat | Comfort))));
         let interrupt = r.order.is_some()
             || danger_at(s, at)
+            || plan.goal == Goal::Relocate
+                && matches!(next, Step::Do(Settle))
+                && sample(s, travel::at(at.cell(s.cols), s.cols)).depth >= 10
             || tick >= plan.since + CYCLE
             || tick > plan.since
                 && ((plan.goal != Goal::Meal && r.body.hunger >= 5)
                     || (!matches!(
                         plan.goal,
-                        Goal::Shelter | Goal::Sleep | Goal::Meal | Goal::Rest
+                        Goal::Shelter | Goal::Sleep | Goal::Meal | Goal::Rest | Goal::Relocate
                     ) && now.need >= 65
                         && self.stores.roof(at).is_none()));
         let lost = plan.peer.is_some_and(|i| {

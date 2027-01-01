@@ -255,7 +255,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=21, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=22, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
@@ -276,10 +276,10 @@ impl TownSave {
             return Err("invalid town founding".into());
         }
         t.restore_contacts(self.version, tick, s)?;
-        t.restore_plans(self.version, tick, s.cols)?;
         if t.stores.cols() != s.cols {
             return Err("invalid settlement width".into());
         }
+        t.restore_plans(self.version, tick)?;
         if self.version < 6 {
             for (id, b) in &mut t.visitors {
                 b.start_clock(u64::from(crate::ecology::weather_seed(id)));
@@ -530,7 +530,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: if self.stores.scattered() { 21 } else { 17 },
+            version: if self.stores.scattered() { 22 } else { 17 },
             ecology,
             settlement: self.clone(),
         }

@@ -222,6 +222,7 @@ dialog span{font-size:13px;color:#c5d7c9}
 #track{background:#173c32;color:#ffdf83;border:1px solid #ffdf83;transform:translate(-50%,calc(-100% - 17px))}
 #trail{border-top:2px dashed #fff3a0;transform-origin:0 0;filter:drop-shadow(0 1px 1px #15342b)}
 #trail.visiting{border-color:#aaf1fe}
+#trail.refuge,#trail.refuge:after{border-color:#88ffe0}
 #trail.exploring,#trail.exploring:after{border-color:#ffb367}
 #trail.exploring:before{content:"";position:absolute;left:min(60%,44px);top:-6px;width:7px;height:7px;border:solid #ffe2a5;border-width:3px 3px 0 0;transform:rotate(45deg)}
 #actors .resident.sought{outline:2px dashed #aaf1fe;outline-offset:3px;border-radius:50%;z-index:2}
@@ -309,6 +310,11 @@ dialog span{font-size:13px;color:#c5d7c9}
 #exposureNote small:empty{display:none}
 #subject #floodSummary{display:block;font-size:12px;color:#ffdc9b;margin:6px 0}
 #subject #floodSummary:empty{display:none}
+#housingNote{margin:6px 0;border-left:3px solid #72d4bb;padding-left:9px;font-size:13px}
+#housingNote small{display:block;font-size:12px;overflow-wrap:anywhere}
+#housingNote small:empty{display:none}
+#housingNote .urgent{color:#ffbd92}
+#subject #refugeNote{color:#98f5d8}
 #myOuting{margin-bottom:7px}
 #myOuting:empty,#outing:empty,#strategySummary:empty,#styleSummary:empty{display:none}
 #dailyActions{margin-bottom:7px}
@@ -530,6 +536,8 @@ dialog span{font-size:13px;color:#c5d7c9}
 #coordinates input::-webkit-inner-spin-button {appearance:none}
 body:not(.watching) #coordinates {display:none}
 #depotTotals:not(:empty) {margin-top:8px;padding:5px 8px;background:#edf3e7;color:#31583d;border-radius:5px}
+#housingTotals{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+#housingTotals button{font-weight:500;color:#175969;background:#e9f3f5;padding:3px 7px;font-size:12px;margin:4px 4px 0 0}
 #worksites {margin-top:8px;max-height:175px;overflow:auto}
 #worksites button {display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;background:transparent;
   border-radius:0;border-top:1px solid var(--line);color:var(--ink);font-size:13px;padding:7px 2px}
@@ -820,6 +828,11 @@ body.wide-map article #map~*{display:none!important}
           <small id="wetProgress" title="持续湿身与恢复时间会相互抵消。累积满 300 步后结算一次病情变化。"></small>
         </div>
         <small id="floodSummary"></small>
+        <div id="housingNote" hidden aria-label="住处与避险经历">
+          <span id="housingRisk" title="居民根据自己在家门口见过的积水估计风险"></span>
+          <small id="refugeNote" title="绿色虚线连向这次选定的避险点，实际行程可能改变"></small>
+          <small id="lastMove"></small>
+        </div>
         <div id="outlook" hidden aria-label="居民计划">
           <div class="title"><b id="goalName"></b><span id="goalUrgency"></span></div>
           <small id="goalContext"></small>
@@ -865,6 +878,12 @@ body.wide-map article #map~*{display:none!important}
           </div>
         </div>
         <small id="depotTotals"></small>
+        <div id="housingTotals" hidden>
+          <b id="housingNow" title="住处风险达到 60 的居民计入高风险人数"></b>
+          <small id="housingHistory" title="只统计已有住处后换家的次数，以及每次搬家时手持的口粮和草料"></small>
+          <button id="findRefuge" hidden title="跟踪镜头内正在避险的居民，再点可换人"></button>
+          <button id="findMove" hidden title="跟踪镜头内搬过家的居民，再点可换人"></button>
+        </div>
         <div id="worksites"></div>
       </section>
       <section id="journal">
@@ -1011,7 +1030,7 @@ const interactions={offer:'递草',drive:'驱赶',hunt:'捕猎'};
 const encounters={approach:'靠近递草者',offer:'接受投喂',refused:'递草未成',hunt:'猎获',missed:'捕猎落空',drive:'驱赶',bitten:'反咬伤人',flee:'受惊逃离',follow:'跟随',adopt:'随人安家',foxFlee:'避开人群',chase:'追逐家禽',pounce:'扑向家禽',killBird:'捕获家禽',crop:'啃食作物',scraps:'吃掉地上食物'};
 const actions = {...interactions,forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉',weave:'编篮',furnish:'铺床',treat:'护理',process:'加工',sell:'卖鲜草',buy:'买口粮',steal:'偷取口粮',
   ...Object.fromEntries(Object.entries(extraActions).map(([name,[label]])=>[name,label]))};
-const workNames = {...actions,settle:'迁居',barter:'交付物品',graze:'啃草',trough:'吃饲料',pounce:'扑击'};
+const workNames = {...actions,settle:'入住',barter:'交付物品',graze:'啃草',trough:'吃饲料',pounce:'扑击'};
 const barterStages = {waiting:['等待交换','等待交换'],weaving:['为交换编篮','等对方编篮'],
   approaching:['前往交付','等待对方靠近'],handover:['交付物品','交付物品']};
 const barterStage = deal => barterStages[deal.stage]?.[deal.selling?0:1] || '准备交换';
@@ -2751,7 +2770,7 @@ function showNeeds(id,n,shelterNeed) {
 const companionName=(id,visible=subjects)=>id==='visitor'?'访客':visible.get(id)?.name || '居民 '+shortId(id);
 const goalNames={
   meal:'填饱肚子',sleep:'睡一觉',clean:'洗去污垢',company:'找人作伴',care:'关心同伴',fun:'调剂心情',
-  craft:'精进手艺',fitness:'增强体能',stores:'储备食物',shelter:'找地方避雨',
+  craft:'精进手艺',fitness:'增强体能',stores:'储备食物',shelter:'寻找庇护',relocate:'迁居',
   build:'营建聚落',work:'处理日常事务',rest:'恢复体力'
 };
 const focusNames={craft:'手艺',fitness:'锻炼',company:'交友',clean:'整洁'};
@@ -2780,7 +2799,8 @@ function goalContext(e) {
     case 'fun':return n?'无聊 '+n.fun+'/100':'';
     case 'craft':case 'fitness':return [abilityText(n),energy].filter(Boolean).join(' · ');
     case 'stores':return [e.strategy?.reserveTarget!=null?'备粮目标 '+e.strategy.reserveTarget+' 份':'',held].filter(Boolean).join(' · ');
-    case 'shelter':return '避雨需求 '+e.shelterNeed+'/100 · 湿身 '+e.exposure.wet+'%';
+    case 'shelter':return [e.depth>0 && '水深 '+e.depth,e.shelterNeed!=null && '避雨需求 '+e.shelterNeed+'/100',e.exposure && '湿身 '+e.exposure.wet+'%'].filter(Boolean).join(' · ');
+    case 'relocate':return [e.home && '现居 '+e.home,held].filter(Boolean).join(' · ');
     case 'build':return [e.home===null?'尚未定居':'',held].filter(Boolean).join(' · ');
     case 'work':return energy+' · '+held;
     default:return '';
@@ -2813,15 +2833,49 @@ function showOutlook(e) {
   text('goalHistory',last?planStamp(last.tick)+' · '+(goalNames[last.goal] || '计划')+' · '+(goalResultLabels[last.result] || '结束'):'');
   text('goalTotals','累计完成 '+p.completed+' 项 · 中止 '+p.abandoned+' 项');
 }
+// A refuge is the most recently chosen temporary destination. Only an
+// actual change of residence counts as a move, regardless of the plan.
+function refugePoint(e){
+  const p=e?.outlook?.housing?.refuge;
+  return e?.kind==='resident' && e.exposure?.alive!==false && Number.isFinite(p?.x) && Number.isFinite(p?.y)?p:null;
+}
+const moveSummary=m=>m.from+' → '+m.to+' · 随身物资 '+m.carried+' 点';
+function showHousing(e){
+  const h=e.kind==='resident' && e.outlook?.housing;
+  const refuge=refugePoint(e);
+  $('housingNote').hidden=!h || !(e.home || refuge || h.evacuations || h.moves);
+  if($('housingNote').hidden)return;
+  $('housingRisk').classList.toggle('urgent',h.risk>=60);
+  text('housingRisk',[e.home && '住处风险 '+h.risk+'/100',e.home && '见过积水 '+h.visits+' 次',
+    h.evacuations && '撤离 '+h.evacuations+' 次'].filter(Boolean).join(' · '));
+  text('refugeNote',refuge?'避险点（'+coords(refuge)+'）· '+planStamp(refuge.since)+' 开始撤离':'');
+  const last=h.lastMove;
+  text('lastMove',h.moves?'搬家 '+h.moves+' 次'+(last?' · 上次在'+planStamp(last.tick)+' · '+moveSummary(last):''):'');
+}
+function followGroup(){
+  const ids=this.members;
+  if(ids?.length)trackId(ids[(ids.indexOf(pinned)+1)%ids.length]);
+}
+$('findRefuge').onclick=$('findMove').onclick=followGroup;
+function showHousingTotals(h,evacuating,moved){
+  $('housingTotals').hidden=!h;
+  if(!h)return;
+  text('housingNow','全镇 · 住处高风险 '+h.atRisk+' 人 · 避险中 '+h.evacuating+' 人');
+  text('housingHistory','累计撤离 '+h.evacuations+' 次 · 搬家 '+h.moves+' 次 · 搬家时随身物资共 '+h.carried+' 点');
+  // The totals cover the town. Tracking stays within the actual viewport.
+  for(const [id,label,ids] of [['findRefuge','避险中',evacuating],['findMove','搬过家',moved]]){
+    const button=$(id);
+    button.members=ids;
+    button.hidden=!ids.length;
+    if(ids.length)text(id,'跟踪 · 镜头内'+label+' '+ids.length+' 人');
+  }
+}
 // Reuse buttons so a resident changing plans doesn't take keyboard focus away.
 const goalButtons=new Map();
 for(const [goal,label] of Object.entries(goalNames)){
   const button=make('button',label);
   button.dataset.goal=goal;
-  button.onclick=()=>{
-    const group=button.members;
-    if(group?.length)trackId(group[(group.indexOf(pinned)+1)%group.length]);
-  };
+  button.onclick=followGroup;
   $('visibleGoals').append(button);
   goalButtons.set(goal,button);
 }
@@ -2973,9 +3027,14 @@ function compare(before,e,current) {
   // A new job may already be active on the tick that the previous one ends.
   // Only the receipt for that tick can say what succeeded or failed.
   if(kind==='resident' && e.lastAction?.tick===snapshot.tick && e.lastAction.action!=='barter'){
-    const {action,code}=e.lastAction, label=actions[action];
+    const {action,code}=e.lastAction, label=workNames[action];
     if(interactions[action] && e.encounter?.tick===snapshot.tick)return;
     if(code!=='ok')return {...report(label+'中断',actionError(action,code) || code,'中断'),daily:!!dailyActions[action]};
+    if(action==='settle'){
+      const m=e.outlook?.housing?.lastMove;
+      if(m?.tick===snapshot.tick)return {...report('搬家',moveSummary(m),'搬家'),daily:true};
+      return report('入住',e.home?'住处 '+e.home:'已入住','入住');
+    }
     if(dailyActions[action] && e.needs && before.needs){
       const changes=Object.entries({...needLabels,skill:'手艺',fitness:'体能'}).filter(([k])=>e.needs[k]!=null && before.needs[k]!=null && e.needs[k]!==before.needs[k])
         .map(([k,title])=>title+' '+before.needs[k]+' → '+e.needs[k]);
@@ -2999,6 +3058,9 @@ function compare(before,e,current) {
     if(before.exposure.wet && !e.exposure.wet)return report('晾干','身体恢复干燥','');
   }
   if (kind==='resident') {
+    const refuge=refugePoint(e);
+    if(refuge?.since===snapshot.tick && refugePoint(before)?.since!==refuge.since)
+      return {...report('选择避险点','目标（'+coords(refuge)+'）','避险'),daily:true};
     const visit=e.needs?.visiting;
     if(visit && visit!==before.needs?.visiting)
       return {...report('去找'+companionName(visit,current),'孤独 '+e.needs.company+' · 无聊 '+e.needs.fun,'找同伴'),daily:true};
@@ -3243,18 +3305,20 @@ function updateClocks() {
   if(o.repaint && snapshot.tick>=o.repaint && !o.frozen && !$('feed').matches(':hover,:focus-within'))showLog();
   const follow=subjects.get(pinned);
   const peer=visitTarget(follow),search=searchTarget(follow);
+  const refuge=refugePoint(follow);
   $('approachFood').hidden=follow?.kind!=='portion' || !personal || personal.exposure?.alive===false
     || !!personal.working || !!pending || Math.hypot(follow.x-viewpoint.x,follow.y-viewpoint.y)<=25;
   $('track').hidden=!follow || follow.kind==='me';
   $('trail').hidden=true;
   $('trail').classList.toggle('visiting',!!peer);
   $('trail').classList.toggle('exploring',!!search);
+  $('trail').classList.toggle('refuge',!!refuge && !peer && !search);
   if(follow) {
     if(follow.kind!=='me'){
       const label=$('track');
       text('track',actorName(follow)+' · '+activity(follow));
       place(label,follow.x,follow.y);
-      const goal=peer || search || subjects.get(follow.shootId);
+      const goal=peer || search || refuge || subjects.get(follow.shootId);
       if(goal){
         const line=$('trail'),dx=goal.x-follow.x,dy=goal.y-follow.y;
         place(line,follow.x,follow.y);
@@ -3371,7 +3435,7 @@ function lifeStory(e,compact) {
 function strategySummary(s) {
   if(!s)return '';
   const reserve=s.reserveTarget!=null?(s.leanSeason?'旱季备粮':'备粮')+'目标 '+s.reserveTarget+' 份':'';
-  const warning=s.homeRisk>0?'住处风险记忆 '+s.homeRisk+'/100':'';
+  const warning=s.homeRisk>0?'家附近的风险记忆 '+s.homeRisk+'/100':'';
   const previous=s.previous;
   const time=steps=>(steps/1200*24).toFixed(1)+' 时';
   const wet=previous && (previous.rain||previous.water||previous.drying)
@@ -3446,6 +3510,7 @@ function inspectLife() {
   if (e) {
     text('habitat',surroundings(e));
     showOutlook(e);
+    showHousing(e);
     text('barterDetail',e.barter?barterDetail(e.barter):'');
     showNeeds('subjectNeeds',e.needs,e.shelterNeed);
     text('outing',outing(e.needs));
@@ -4109,6 +4174,7 @@ function render(redraw = true) {
   }
   readGround();
   let moving = 0;
+  const evacuating=[],moved=[];
   for (const e of snapshot.entities) {
     if(e.kind==='portion'){
       if(inView(e,100)){
@@ -4127,6 +4193,8 @@ function render(redraw = true) {
       if (inView(e) && e.kind === 'resident' && e.exposure?.alive!==false) {
         const label = activity(e);
         counts.set(label,(counts.get(label) || 0)+1);
+        if(refugePoint(e))evacuating.push(e.id);
+        if(e.outlook?.housing?.moves)moved.push(e.id);
       }
     }
     const cell = cells.get(e.cellId);
@@ -4138,6 +4206,7 @@ function render(redraw = true) {
   }
   prune(markers,kept);
   renderSites(sites);
+  showHousingTotals(state.autonomy?.housing,evacuating,moved);
   inspectLife();
   showVisibleGoals();
   updateClocks();

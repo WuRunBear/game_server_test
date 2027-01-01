@@ -16,6 +16,8 @@ mod fox_report;
 mod pasture;
 mod patrol;
 mod replay;
+#[path = "simulate/settlements.rs"]
+mod settlements;
 mod supply_report;
 
 #[derive(Component)]
@@ -73,6 +75,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "autonomy") {
         return autonomy::run(&args[1..], io::BufWriter::new(io::stdout().lock()));
+    }
+    if args.first().is_some_and(|a| a == "settlements") {
+        return settlements::run(&args[1..], io::BufWriter::new(io::stdout().lock()));
     }
     if args.first().is_some_and(|a| a == "journeys") {
         return supply_report::report(&args[1..], io::BufWriter::new(io::stdout().lock()), true);
@@ -250,7 +255,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !(4..=5).contains(&args.len()) {
         return Err(
-            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | barter [days] [world] | food [days] [world] | journeys [days] [world] | supply [days] [world] | daily [days] [world] | autonomy [days] [world] | census [days] [world] [32|128]"
+            "usage: simulate <wilds|outpost|town|island> <id> <cols> <days> [--restore|--time] | stress | evolve | audit [world] [days] | foxes [--extended] | patrol [days] | forage | pasture | exchange | barter [days] [world] | food [days] [world] | journeys [days] [world] | supply [days] [world] | daily [days] [world] | autonomy [days] [world] | settlements [days] [world] | census [days] [world] [32|128]"
                 .into(),
         );
     }

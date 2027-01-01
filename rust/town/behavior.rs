@@ -16,6 +16,7 @@ mod encounters;
 mod expansion;
 mod foresight;
 pub(super) mod goap;
+mod housing;
 mod leisure;
 mod safety;
 mod supplies;
@@ -358,6 +359,9 @@ impl Decision<'_> {
         }
     }
     fn go_home(&self) -> Option<Intent> {
+        if self.avoiding_home() {
+            return None;
+        }
         let h = self.r.house()?;
         (!self.site(self.r.motion.position).at(h)).then_some(Intent::new(Walk, h))
     }
@@ -416,6 +420,9 @@ impl Decision<'_> {
         }
         if let Some(task) = self.share().or_else(|| self.preserve(BuildRack)) {
             return Some(task);
+        }
+        if self.avoiding_home() {
+            return None;
         }
         let h = self.r.house()?;
         if self.sees(h) {
@@ -541,7 +548,7 @@ impl Decision<'_> {
         {
             return Some(task);
         }
-        let Some(h) = self.r.house() else {
+        let Some(h) = self.r.house().filter(|_| !self.avoiding_home()) else {
             // Gather for an outdoor meal or the next contribution to a hut.
             return self.gather().or_else(|| self.local(Rest));
         };
@@ -894,6 +901,9 @@ impl Town {
                 local.exposed(),
                 pioneers.then_some(activity),
             );
+            if pioneers && r.body.alive() {
+                r.watch_home(s, tick);
+            }
             if danger && let Some(o) = &mut r.outlook {
                 o.changed(tick);
             }
@@ -973,7 +983,10 @@ impl Town {
                 r.reconsider = r.body.ready_at.saturating_sub(tick).max(1) as u16;
                 continue;
             }
-            if pioneers && tick.is_multiple_of(10) && r.leave_rising_water(s, tick) {
+            if pioneers
+                && tick.is_multiple_of(10)
+                && (r.evacuate(s, tick) || r.leave_rising_water(s, tick))
+            {
                 continue;
             }
             r.reconsider = r.reconsider.saturating_sub(1);

@@ -181,7 +181,10 @@ impl Decision<'_> {
     fn supplies(&self, ops: &mut Vec<Opportunity>, fallback: Option<Intent>) {
         let at = self.r.motion.position;
         let b = &self.r.body;
-        let home = self.r.house().filter(|&h| self.sees(h));
+        let home = self
+            .r
+            .house()
+            .filter(|&h| !self.avoiding_home() && self.sees(h));
         let reserve = self.reserve().map_or(0, |f| f.gap);
         let room = home
             .and_then(|h| self.stores.yard(h))
@@ -227,8 +230,10 @@ impl Decision<'_> {
                 }
             }
         }
-        let wants_build =
-            self.r.house().is_none() && b.vital.age >= 12 && b.hunger < 4 && !b.rations;
+        let wants_build = (self.r.house().is_none() || self.housing_warning())
+            && b.vital.age >= 12
+            && b.hunger < 4
+            && !b.rations;
         let wants_weave = home.is_some()
             && reserve < 32
             && b.vital.age >= 12
@@ -246,16 +251,18 @@ impl Decision<'_> {
                 .works
                 .projects
                 .iter()
-                .filter(|p| !p.ready() && self.sees(p.site))
+                .filter(|p| {
+                    !p.ready()
+                        && self.sees(p.site)
+                        && (!self.housing_warning()
+                            || p.kind == building::Kind::Hut
+                                && sample(self.s, travel::at(p.site, self.s.cols)).depth < 5)
+                })
                 .min_by_key(|p| at.distance_squared(travel::at(p.site, self.s.cols)) as u32)
             {
                 ops.push(bid(Construct, Some(travel::at(job.site, self.s.cols)), 72));
-            } else if self.stores.works.site(self.r.cell).is_none() {
-                ops.push(bid(
-                    BuildHut,
-                    Some(travel::at(self.r.cell, self.s.cols)),
-                    65,
-                ));
+            } else if let Some(site) = self.home_site() {
+                ops.push(bid(BuildHut, Some(travel::at(site, self.s.cols)), 65));
             }
         }
         if b.carrying == 0 && (b.hunger > 0 || room && reserve >= 32 || wants_build || wants_weave)
@@ -318,8 +325,12 @@ impl Decision<'_> {
         {
             return None;
         }
+        let migration = self.safer_hut();
         let drying = self.drying_place();
-        if drying.is_none() && fallback.is_some_and(|t| t.action == Walk && b.exposure.wet >= 60) {
+        if migration.is_none()
+            && drying.is_none()
+            && fallback.is_some_and(|t| t.action == Walk && b.exposure.wet >= 60)
+        {
             return None;
         }
         let mut ops = Vec::with_capacity(18);
@@ -343,6 +354,9 @@ impl Decision<'_> {
                 96,
             ));
         }
+        if let Some(site) = migration {
+            ops.push(bid(Settle, Some(travel::at(site, self.s.cols)), 99));
+        }
         self.supplies(&mut ops, fallback);
         self.free_time(&mut ops);
         search::solve(
@@ -354,6 +368,7 @@ impl Decision<'_> {
                 8
             },
         )
+        .map(|p| p.with_household_load(self))
     }
 }
 fn hunger(b: &Human) -> i32 {

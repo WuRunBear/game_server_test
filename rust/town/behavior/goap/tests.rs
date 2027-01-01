@@ -1,6 +1,7 @@
 use super::*;
 use crate::{World, world::Scene};
 use search::{Opportunity, solve};
+mod relocation;
 
 fn fresh() -> World {
     World::open("town-pioneers", "town", 128, None).unwrap()

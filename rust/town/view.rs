@@ -1,5 +1,6 @@
 use super::*;
 mod atlas;
+mod landings;
 use serde_json::{Value, json};
 
 impl Town {

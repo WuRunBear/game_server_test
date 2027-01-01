@@ -485,7 +485,7 @@ impl Access {
                 .yard(stores)
                 .unwrap_or_else(|| self.position.cell(self.cols)),
 
-            Store | Eat | Sleep | Furnish if self.home.is_some_and(|i| self.at(i)) => {
+            Take | Store | Eat | Sleep | Furnish if self.home.is_some_and(|i| self.at(i)) => {
                 self.home.unwrap()
             }
             _ => self.position.cell(self.cols),
@@ -585,7 +585,9 @@ impl Access {
             }
             Store if pantry.is_none() => Err("no_pantry"),
             Store if pantry.is_some_and(|(n, cap)| n >= cap) => Err("pantry_full"),
-            Take if self.depot(stores).is_none() => Err("no_granary"),
+            Take if self.depot(stores).is_none() && !(stores.scattered() && pantry.is_some()) => {
+                Err("no_granary")
+            }
             Take if b.carrying > 0 => Err("hands_full"),
             Take if pantry.is_none_or(|(stock, _)| stock == 0) => Err("depleted"),
             Sleep if !self.home.is_some_and(|i| self.at(i)) => Err("not_home"),

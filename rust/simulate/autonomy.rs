@@ -9,7 +9,7 @@ use world_runtime::{
 
 const GOALS: &[&str] = &[
     "meal", "sleep", "clean", "company", "care", "fun", "craft", "fitness", "stores", "shelter",
-    "build", "work", "rest",
+    "build", "work", "rest", "relocate",
 ];
 
 // Activity counts survive deaths. Needs and proficiency are living means.

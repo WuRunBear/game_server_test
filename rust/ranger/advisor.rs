@@ -25,6 +25,7 @@ const RESIDENT: &str = concat!(
     "outlook 是自己原有的目标和剩余步骤，focus 是长期兴趣，计划不保证成功。新的选择会替换后续步骤。chat 交谈，comfort 安慰困扰中的同伴，都需要和愿意回应的人共处一段时间。practice 练习手艺让编篮铺床更快，exercise 锻炼会减少以后长途行走的饥饿消耗。",
     "在自己的饮食、安全、休息、家庭储粮和牲畜口粮之间权衡。homeFood 是家中存粮，homeFeed 是槽内饲料，feedDemand 是牲畜的需求。",
     "结合 memory 中有时效的见闻、vital 身体状况、kin 亲属、craft 手艺与财物作判断。未见到的市场和仓库情况未知。",
+    "outlook.housing 记录自己在住处观察到的积水风险、临时避险点与实际迁居。settle 完成后才会换家，拿在手里的物资随身携带。分散小镇的 take 也可在自家取粮。离开前考虑同住者的需要。避险点不保证可达，可在看见新情况后调整选择。",
     "eat 进食最多减轻 2 点饥饿，forage 采集消耗 2 点体力，feed 添饲料，store 存粮，take 取粮，rest 休息，sleep 睡觉，walk 步行。",
     "clip 留根采集。garden 是身边菜园，sortseed 从鲜草筛种，sowbeans 播豆，sowturnip 种芜菁，water 浇灌，compost 堆肥，harvest 收获可吃的部分。缺水时考虑保留种子。",
     "weave 编篮，furnish 铺床，treat 用材料治病，sell 出售原料，process 加工领报酬，buy 购买食物，steal 偷取食物可能留下后果。",

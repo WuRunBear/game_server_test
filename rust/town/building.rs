@@ -360,7 +360,11 @@ impl Town {
     pub(super) fn after_build(&mut self, i: usize, a: Action, at: Access) {
         let site = at.position.cell(at.cols);
         if a == Settle {
-            self.residents[i].kin.house = Some(site);
+            let r = &mut self.residents[i];
+            if let Some(o) = &mut r.outlook {
+                o.moved_home(r.kin.house, site, r.body.carrying, at.tick);
+            }
+            r.kin.house = Some(site);
             return;
         }
         // Only partners still within speaking distance know who helped.

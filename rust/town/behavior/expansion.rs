@@ -34,7 +34,11 @@ impl Decision<'_> {
             && !b.rations
             && (unsafe_home || from_home > SIGHT * 1.5 && b.mind.bias(origin, self.tick) > 0);
         // Home is remembered. Empty beds, food and work elsewhere must be seen.
-        if (crowded || pioneering || unsafe_home || self.r.kin.partner.is_some() || !rooted)
+        if let Some(site) = self.safer_hut() {
+            return Some(Intent::new(Settle, site));
+        }
+        if !self.housing_warning()
+            && (crowded || pioneering || unsafe_home || self.r.kin.partner.is_some() || !rooted)
             && let Some(hut) = projects
                 .iter()
                 .filter(|p| {
@@ -102,7 +106,12 @@ impl Decision<'_> {
         if can_build
             && let Some(job) = projects
                 .iter()
-                .filter(|p| !p.ready() && near(p.site))
+                .filter(|p| {
+                    !p.ready()
+                        && near(p.site)
+                        && (!self.housing_warning()
+                            || p.kind == Kind::Hut && sample(self.s, at(p.site)).depth < 5)
+                })
                 .min_by_key(|p| {
                     let reputation = p.crew().map(|j| b.mind.trust(j)).max().unwrap_or(0);
                     range(p.site) as i32
@@ -143,6 +152,9 @@ impl Decision<'_> {
         if !can_build || b.stamina < 4 || (h.is_some() && !pioneering && !surplus) {
             return None;
         }
+        if self.housing_warning() {
+            return self.home_site().map(|i| Intent::new(BuildHut, i));
+        }
         let nearby = |k| projects.iter().any(|p| p.kind == k && sees(p.site));
         // A completed, full hut is not a reason to stop building.
         let task = if h.is_none()
@@ -162,6 +174,9 @@ impl Decision<'_> {
         } else {
             return None;
         };
+        if task == BuildHut && self.r.outlook.is_some() {
+            return self.home_site().map(|i| Intent::new(task, i));
+        }
         visible(origin, self.s.cols)
             .filter(|&i| {
                 near(i)

@@ -9,7 +9,7 @@ const RAYS: usize = 24;
 // With water already high, a short swim to a visible bank can be safer
 // than staying put. Project actual footfalls. Reserve time for rising
 // water and do not assume that intermediate shoals replenish air.
-fn crossing(s: &EcologySave, from: Point, to: Point, air: u16) -> Option<u16> {
+pub(super) fn crossing(s: &EcologySave, from: Point, to: Point, air: u16) -> Option<u16> {
     if !in_sight(from, to)
         || sample(s, from).depth < ALERT
         || sample(s, to).depth > ALERT - 3
@@ -173,13 +173,7 @@ impl Resident {
         let Some(to) = bank(s, at, self.body.exposure.air) else {
             return false;
         };
-        self.body.end(tick, "cancelled");
-        self.outlook.as_mut().unwrap().changed(tick);
-        self.body.needs.visiting = None;
-        self.plan = None;
-        self.motion.goal = Some(to);
-        self.activity = Walk;
-        self.reconsider = 1;
+        self.retreat_to(to, tick);
         true
     }
 }
