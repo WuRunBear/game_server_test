@@ -151,13 +151,25 @@ impl Decision<'_> {
             vacancy = true;
             offer(Settle, i, 90);
         }
-        if b.rations || !d.displaced && !d.surplus && b.carrying < 6 {
+        if b.rations {
             return;
         }
+        let conserving = !d.displaced && !d.surplus && b.carrying < 6;
         let mut unfinished_hut = false;
         for (job, interest) in self.jobs() {
+            let bonus = self.follow_up(job.site);
+            if conserving && (bonus == 0 || b.carrying < 2) {
+                continue;
+            }
             unfinished_hut |= job.kind == Kind::Hut;
-            offer(Construct, job.site, 72 + (interest / 8).clamp(-10, 10));
+            offer(
+                Construct,
+                job.site,
+                72 + (interest / 8).clamp(-10, 10) + bonus,
+            );
+        }
+        if conserving {
+            return;
         }
         for task in self.proposals(&d) {
             if task == BuildHut && (vacancy || unfinished_hut) {

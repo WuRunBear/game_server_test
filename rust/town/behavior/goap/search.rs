@@ -75,6 +75,34 @@ fn travel(d: &Decision<'_>, from: Point, at: Point) -> Option<(u64, i32)> {
     ))
 }
 
+// Price only the visible leg. What is on the far side remains unknown.
+pub(super) fn toward_place(d: &Decision<'_>, target: Point, benefit: i32) -> Option<Plan> {
+    let from = d.r.motion.position;
+    let to = from.toward(target, SIGHT - 1.);
+    if benefit <= 8 || d.remembered_risk(to) >= 60 || !land(d.s, to.cell(d.s.cols)) {
+        return None;
+    }
+    let (cost, risk) = travel(d, from, to)?;
+    let assessment = Assessment {
+        benefit,
+        risk,
+        experience: 0,
+    };
+    scouting_leg(d, to, cost, assessment)
+}
+
+fn scouting_leg(d: &Decision<'_>, to: Point, cost: u64, assessment: Assessment) -> Option<Plan> {
+    (assessment.score(cost) > 8).then(|| Plan {
+        goal: Goal::Scout,
+        steps: vec![Step::Go(to)],
+        peer: None,
+        since: d.tick,
+        cost,
+        urgency: assessment.benefit as u8,
+        assessment: Some(assessment),
+    })
+}
+
 // A single leg can be worthwhile just to reveal new opportunities. Do not
 // inspect resources beyond the horizon or promise what will be found there.
 pub(super) fn scout(d: &Decision<'_>, heading: Point, avoid: Point) -> Option<Plan> {
@@ -100,21 +128,7 @@ pub(super) fn scout(d: &Decision<'_>, heading: Point, avoid: Point) -> Option<Pl
                 risk: risk + i32::from(ground.depth),
                 experience: 0,
             };
-            let score = assessment.score(cost);
-            (score > 8).then(|| {
-                (
-                    score,
-                    Plan {
-                        goal: Goal::Scout,
-                        steps: vec![Step::Go(to)],
-                        peer: None,
-                        since: d.tick,
-                        cost,
-                        urgency: benefit as u8,
-                        assessment: Some(assessment),
-                    },
-                )
-            })
+            scouting_leg(d, to, cost, assessment).map(|plan| (assessment.score(cost), plan))
         })
         .max_by_key(|(score, _)| *score)
         .map(|(_, p)| p)

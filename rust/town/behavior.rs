@@ -919,6 +919,7 @@ impl Town {
             if pioneers && r.body.alive() {
                 r.watch_home(s, tick);
                 if pulse {
+                    r.notice_places(s, &self.stores, tick);
                     r.review_tasks(s, tick, i);
                 }
             }

@@ -283,10 +283,15 @@ impl World {
                         save.restore(seed, tick, &ids())?
                     }
                     None => {
-                        let mut eco = Ecology::open(seed, cols, 0, None)?;
+                        let pioneers = cols == 128 && id != "town-frontier";
+                        let mut eco = if pioneers {
+                            Ecology::new_pioneer_island(seed, cols)?
+                        } else {
+                            Ecology::open(seed, cols, 0, None)?
+                        };
                         eco.enable_life(true, 0)?;
                         // Keep the original frontier seed as a reproducible settled control.
-                        let town = if cols == 128 && id != "town-frontier" {
+                        let town = if pioneers {
                             Town::pioneers(&mut eco.state)?
                         } else {
                             Town::new(&mut eco.state)

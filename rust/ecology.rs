@@ -253,6 +253,20 @@ impl Ecology {
         day: u64,
         saved: Option<EcologySave>,
     ) -> Result<Self, String> {
+        Self::initialize(seed, cols, day, saved, false)
+    }
+
+    pub(crate) fn new_pioneer_island(seed: u32, cols: usize) -> Result<Self, String> {
+        Self::initialize(seed, cols, 0, None, true)
+    }
+
+    fn initialize(
+        seed: u32,
+        cols: usize,
+        day: u64,
+        saved: Option<EcologySave>,
+        habitats: bool,
+    ) -> Result<Self, String> {
         if !(8..=128).contains(&cols) || day > MAX_SAFE / CYCLE {
             return Err("invalid map size or day".into());
         }
@@ -291,7 +305,7 @@ impl Ecology {
                 fine: None,
             };
             terrain.found(&mut s);
-            fauna::founders(&mut s, &terrain);
+            fauna::founders(&mut s, &terrain, habitats);
             s
         };
         let fauna = Fauna::new(&state, &terrain);

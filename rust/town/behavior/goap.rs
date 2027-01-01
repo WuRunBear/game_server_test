@@ -9,6 +9,7 @@ mod experience;
 mod validation;
 use experience::Experience;
 mod leisure;
+mod places;
 mod search;
 mod tasks;
 #[cfg(test)]
@@ -163,6 +164,8 @@ pub(in crate::town) struct Outlook {
     plan: Option<Plan>,
     #[serde(default, skip_serializing_if = "tasks::Journal::empty")]
     tasks: tasks::Journal,
+    #[serde(default, skip_serializing_if = "places::Places::empty")]
+    places: places::Places,
     #[serde(default, skip_serializing_if = "Experience::empty")]
     experience: Experience,
     #[serde(default, skip_serializing_if = "housing::Housing::empty")]
@@ -249,7 +252,7 @@ impl Outlook {
             .collect();
         let lookout = active.filter(|p| p.goal == Goal::Scout).and(r.motion.goal);
         json!({"goal":active.map(|p|p.goal),"lookout":lookout,"steps":steps,"peer":active.and_then(|p|p.peer).map(|i|format!("resident-{}",i+1)),
-            "task": self.tasks.view(r), "lastTask":self.tasks.last_view(),
+            "places":self.places.view(),"task": self.tasks.view(r), "lastTask":self.tasks.last_view(),
             "animal":active.and_then(|p|p.steps.iter().find_map(Step::target)),
             "since":active.map(|p|p.since),"cost":active.map(|p|p.cost),"urgency":active.map(|p|p.urgency),
             "assessment":active.and_then(|p|p.assessment.map(|a|a.view(p.cost))),
@@ -267,6 +270,7 @@ impl Outlook {
         if version < 26
             && (self.done.contains_key(&Goal::Scout)
                 || self.last.is_some_and(|last| last.goal == Goal::Scout))
+            || !self.places.valid(stores, me, count, tick, version)
             || !self.experience.valid(tick, stores.cols())
             || version < 23 && !self.experience.empty()
             || [self.changed, self.failed, self.missed]
@@ -342,6 +346,7 @@ impl Town {
         let (mut active, mut multi, mut failed, mut missed, mut abandoned, mut completed) =
             (0, 0, 0, 0, 0, 0);
         let mut goals = BTreeMap::<Goal, u64>::new();
+        let (mut reports, mut resumed, mut joined) = (0u64, 0u64, 0u64);
         for o in self.residents.iter().filter_map(|r| r.outlook.as_ref()) {
             if let Some(p) = &o.plan {
                 active += 1;
@@ -354,8 +359,12 @@ impl Town {
             missed += o.missed;
             abandoned += o.abandoned();
             completed += o.completed();
+            reports += o.places.heard;
+            resumed += o.places.resumed;
+            joined += o.places.joined;
         }
         json!({"active":active,"multiStep":multi,"completed":completed,"abandoned":abandoned,
+            "placeReports":reports,"workResumed":resumed,"workJoined":joined,
             "failed":failed,"missed":missed,"goals":goals,"housing":self.housing_summary(),"tasks":self.task_summary()})
     }
 }

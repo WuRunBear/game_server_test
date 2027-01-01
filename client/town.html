@@ -306,14 +306,14 @@ dialog span{font-size:13px;color:#c5d7c9}
 #subjectNeeds{--meter:#9be0e5}
 #outing,#myOuting,#strategySummary,#styleSummary{display:block;font-size:12px;overflow-wrap:anywhere}
 #subject #outing{color:#b5eaf1}
-#companions summary,#actionExperience summary{color:#b5eaf1}
+#companions summary,#actionExperience summary,#placeMemory summary{color:#b5eaf1}
 #companions summary span,#actionExperience summary span{float:right;color:#ffdf9d}
-#companionList,#experienceList{max-height:244px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
-#companionList>div,#experienceList>div{font-size:13px;margin-top:6px;padding:7px 9px;border-radius:7px;background:#214e45;overflow-wrap:anywhere}
+#companionList,#experienceList,#placeList{max-height:244px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#companionList>div,#experienceList>div,#placeList>div{font-size:13px;margin-top:6px;padding:7px 9px;border-radius:7px;background:#214e45;overflow-wrap:anywhere}
 #experienceList span{float:right;color:#98f5d8}
 #experienceList .failed{color:#ffbd92}
 #companionList button{float:right;background:#315f55;color:#fff0bb;font-size:12px;padding:2px 7px}
-#companionList small,#companions>small,#experienceList small{display:block;margin-top:4px;font-size:12px}
+#companionList small,#companions>small,#experienceList small,#placeList small,#placeCounts{display:block;margin-top:4px;font-size:12px}
 #exposureNote{margin:8px 0;padding:7px 10px;background:#214f52;border-left:3px solid #89dbe9;border-radius:5px;font-size:13px;color:#cdf6fe}
 #exposureNote.urgent{background:#5b392f;border-color:#ffac82;color:#ffe0bf}
 #exposureNote small{display:block;color:inherit;font-size:12px;margin-top:2px}
@@ -870,6 +870,11 @@ body.wide-map article #map~*{display:none!important}
         <button id="showLife" hidden>查看生平　→</button>
         <div class="needs" id="subjectNeeds" hidden></div>
         <small id="outing"></small>
+        <details id="placeMemory" hidden>
+          <summary id="placeTitle">地点记忆</summary>
+          <small id="placeCounts"></small>
+          <div id="placeList"></div>
+        </details>
         <details id="actionExperience" hidden>
           <summary>近期行动经验 <span id="experienceCount"></span></summary>
           <div id="experienceList"></div>
@@ -925,6 +930,7 @@ body.wide-map article #map~*{display:none!important}
           <div id="taskSummary" hidden>
             <b id="activeTasks"></b>
             <small id="taskResults"></small>
+            <small id="placeTotals" title="续建和合建只计算实际投入材料的次数，同一处工地可能发生多次"></small>
             <div id="taskPicker" hidden>
               <small>镜头内的长期打算 · 点选跟踪，再点换人</small>
               <div id="visibleTasks" class="followGroups"></div>
@@ -1447,7 +1453,7 @@ function clearMap() {
   $('farmTotals').hidden=$('gardenPlot').hidden=$('farmHere').hidden=$('fieldActions').hidden=true;
   $('farmTotals').open=$('gardenPlot').open=false;
   $('dailyActions').hidden=$('myNeeds').hidden=$('subjectNeeds').hidden=true;
-  $('goalPicker').hidden=$('outlook').hidden=$('taskPicker').hidden=$('personalTask').hidden=true;
+  $('goalPicker').hidden=$('outlook').hidden=$('taskPicker').hidden=$('personalTask').hidden=$('placeMemory').hidden=true;
   for(const id of ['outing','myOuting','dailyTip','styleSummary','strategySummary'])text(id,'');
   $('crops').replaceChildren();
   $('portionList').replaceChildren();
@@ -2874,6 +2880,32 @@ function showActionExperience(e) {
   }));
 }
 $('actionExperience').ontoggle=()=>showActionExperience(subjects.get(pinned));
+function placeCounts(p){
+  return '听说地点 '+p.heard+' 次 · 返回续建 '+p.resumed+' 次 · 听说后合建 '+p.joined+' 次';
+}
+function showPlaces(e){
+  const p=e?.kind==='resident' && e.outlook?.places;
+  const box=$('placeMemory'),list=$('placeList');
+  box.hidden=!p || !(p.recent.length || p.heard || p.resumed || p.joined);
+  if(box.hidden)return;
+  text('placeTitle','地点记忆 · '+p.recent.length+' 处');
+  if(!box.open)return;
+  text('placeCounts',placeCounts(p));
+  const key=JSON.stringify([e.id,p.recent]);
+  if(list.dataset.key===key)return;
+  list.dataset.key=key;
+  const cols=snapshot.game.state.cols;
+  list.replaceChildren(...p.recent.map(m=>{
+    const row=make('div',''), i=Number(m.site.slice(1));
+    const place=m.kind==='project'?labels[m.project]+'工地':m.kind==='hut'?'已建草屋':'空地';
+    const info=m.contributed?(m.left?'已出料，曾离开':'已出料'):m.source?'听 '+companionName(m.source)+' 说':'亲眼看到';
+    const stamp=m.source?planStamp(m.heard)+' 听说'+(m.seen>m.heard?' · '+planStamp(m.seen)+' 复查':''):planStamp(m.seen);
+    row.append(make('b',place+'（'+(i%cols*100+50)+'，'+(Math.floor(i/cols)*100+50)+'）'),
+      make('small',info+' · '+stamp));
+    return row;
+  }));
+}
+$('placeMemory').ontoggle=()=>showPlaces(subjects.get(pinned));
 function showPersonalTask(e){
   const p=e.kind==='resident' && e.outlook;
   const task=e.exposure?.alive!==false && p?.task,last=p?.lastTask;
@@ -2898,6 +2930,7 @@ function showPersonalTask(e){
 }
 function showOutlook(e) {
   showPersonalTask(e);
+  showPlaces(e);
   const p=e.outlook;
   $('outlook').hidden=!p || e.kind!=='resident';
   const active=!$('outlook').hidden && plannedGoal(e);
@@ -3059,6 +3092,7 @@ function dailySummary(t,plans) {
     return;
   }
   if(tasks){
+    text('placeTotals',plans.placeReports==null?'':'累计'+placeCounts({heard:plans.placeReports,resumed:plans.workResumed,joined:plans.workJoined}));
     text('activeTasks','全镇长期打算 · 寻找伴侣 '+tasks.courtship+' 人 · 另寻住处 '+tasks.resettle+' 人');
     text('taskResults','其中暂缓 '+tasks.paused+' 人。累计结成伴侣 '+tasks.paired+' 对 · 另寻住处成功 '+tasks.rehoused+' 次 · 到期 '+tasks.expired+' 次 · 放下 '+tasks.dropped+' 次');
   }

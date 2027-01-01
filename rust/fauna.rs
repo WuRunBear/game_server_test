@@ -3,6 +3,7 @@
 
 pub(crate) mod experience;
 pub(crate) mod grazing;
+mod habitat;
 mod herds;
 mod hunters;
 mod predation;
@@ -95,7 +96,7 @@ pub(crate) fn deposit(s: &mut EcologySave, i: usize, amount: u16) {
 }
 
 /// Only called for a new island. An empty population in a save stays extinct.
-pub fn founders(s: &mut EcologySave, t: &Terrain) {
+pub fn founders(s: &mut EcologySave, t: &Terrain, habitats: bool) {
     for &i in &t.land {
         let [_, moisture, grass, rabbits, _] = s.cells[i];
         s.rabbit_energy[i] = u16::from(rabbits) * 30;
@@ -109,6 +110,9 @@ pub fn founders(s: &mut EcologySave, t: &Terrain) {
         }
     }
     hunters::founders(s, t);
+    if habitats {
+        habitat::arrange(s, t);
+    }
 }
 
 pub struct Fauna {

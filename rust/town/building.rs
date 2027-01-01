@@ -364,6 +364,9 @@ impl Town {
         }
         // Only partners still within speaking distance know who helped.
         let p = self.stores.works.site(site).unwrap();
+        if let Some(o) = &mut self.residents[i].outlook {
+            o.delivered(p, at.tick);
+        }
         for j in p.crew().filter(|&j| j != i) {
             let peer = &self.residents[j];
             if peer.body.alive()

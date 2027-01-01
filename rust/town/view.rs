@@ -151,6 +151,26 @@ impl crate::World {
         );
         row["materials"] = json!(t.material());
         row["foxes"] = json!(l.eco.state.foxes.len());
+        // Count only complete inland windows. These are sampling units, never
+        // simulation boundaries, and the animals are counted from live indices.
+        let s = &l.eco.state;
+        let mut bins = [0usize; 4];
+        for y in (0..s.cols / 4).map(|v| v * 4) {
+            'block: for x in (0..s.cols / 4).map(|v| v * 4) {
+                let mut mask = 0;
+                for row in y..y + 4 {
+                    for i in row * s.cols + x..row * s.cols + x + 4 {
+                        if s.cells[i][0] == 0 {
+                            continue 'block;
+                        }
+                        mask |= usize::from(s.cells[i][3] > 0) | (usize::from(s.voles[i] > 0) << 1);
+                    }
+                }
+                bins[mask] += 1;
+            }
+        }
+        row["habitats"] = json!({"wildBlocks": bins.iter().sum::<usize>(),
+            "rabbitBlocks": bins[1]+bins[3], "voleBlocks": bins[2]+bins[3], "mixedBlocks": bins[3]});
         row["largeGrass"] = json!(l.eco.state.rooted.as_ref()?.large_grass());
         row["minerals"] = json!(
             l.eco

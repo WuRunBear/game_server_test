@@ -235,7 +235,11 @@ impl Decision<'_> {
         self.weigh_task(&mut ops);
         self.sources(&mut ops);
         self.pantry_options(&mut ops);
-        let scout = self.scout_for_task(&ops);
+        let scout = self
+            .revisit(&ops)
+            .into_iter()
+            .chain(self.scout_for_task(&ops))
+            .max_by_key(|p| p.assessment.unwrap().score(p.cost));
         let outside = scout
             .as_ref()
             .and_then(|p| p.assessment.map(|a| a.score(p.cost)))

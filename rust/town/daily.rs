@@ -444,6 +444,7 @@ impl Town {
                     }
                 }
                 if remember && (w.action == Chat || a == Chat) {
+                    self.exchange_places(i, j, tick);
                     self.after_conversation(i, j, tick);
                 }
             }

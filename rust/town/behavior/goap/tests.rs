@@ -2,6 +2,7 @@ use super::*;
 use crate::{World, world::Scene};
 use search::{Opportunity, solve};
 mod animals;
+mod project_memory;
 mod relocation;
 
 fn fresh() -> World {

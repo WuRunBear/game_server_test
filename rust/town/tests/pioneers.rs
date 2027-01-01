@@ -81,8 +81,10 @@ fn pioneers_arrive_as_individuals_without_inheriting_a_village() {
     let ai = w.observe_actor("resident-300", false).unwrap();
     assert!(ai["home"].is_null() && ai["homeFood"].is_null() && ai["market"].is_null());
     let saved = t.save(s.clone());
-    assert_eq!(saved.version, 26);
+    assert_eq!(saved.version, 27);
     let mut legacy = saved.clone();
+    legacy.version = 26;
+    assert!(legacy.clone().restore(s.seed, 0, &[]).unwrap().1 == *t);
     legacy.version = 25;
     assert!(legacy.clone().restore(s.seed, 0, &[]).unwrap().1 == *t);
     legacy.version = 24;

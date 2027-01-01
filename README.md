@@ -58,7 +58,7 @@ cargo run --locked --release -- empty
 
 | 场景 | 用途 | 场景存档 |
 | --- | --- | --- |
-| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v26，分散开局写 v26，原镇写 v17，内含生态 v10 |
+| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v27，分散开局写 v27，原镇写 v17，内含生态 v10 |
 | `outpost` | 3200 × 3200 前哨站，可与巡林员协作 | 前哨站读 v4 至 v6，写 v6，内含生态 v10 |
 | `wilds` | 大岛生态，玩家可观察、清草和移走枯落物 | 生态读 v8 至 v10，写 v10 |
 | `island` | 800 × 800 荒岛求生，支持浏览器试玩 | 可读取 v1 至 v8，写入 v8 |
@@ -200,9 +200,13 @@ cargo run --release --locked --bin simulate -- stress
 
 **地表协议。** 小镇的 `game.state.soilSpacing` 为 25，`deepAbove` 为 20。每个 `habitat.ground` 含 `water`、`minerals`、`depth` 三个长度 16 的行优先数组。土壤水和养分按所在小区读取，水深在小区中心之间双线性插值后四舍五入。水深是 0 至 40 的风险指标。玩家私有 `self` 有 `depth`、`soilWater`、`minerals`、`burning`、`grassNear` 和 `actionTargets`。玩家私有记录、居民和动物的 `exposure` 给出 `wet`、`air`（均为 0 至 100）及 `alive`。动物死亡后移出活动名单，离开视野也会使记录消失。
 
+**小镇 v27 的地点记忆与合建。** 观察者点居民，展开「地点记忆」，看本人见过的空地、草屋和工地，或听谁提过这些地方。居民可以带材料回去续建，也可以去看同伴提过的工地。点「附近动态 → 居民日常」查看全镇累计听说、返回续建、听说后合建次数。只有真的投入材料才计入施工。见[地点记忆、合建与栖息地](docs/TOWN_PLACES.md)。
+
+分散开局写 v27，继续读 v18 至 v26 的原进度。新增个人视图 `outlook.places` 和全镇 `state.autonomy` 下的 `placeReports`、`workResumed`、`workJoined`。新建分散小镇时草地、水分、野兔和田鼠形成连片分布，狐狸接近猎物。旧世界沿用原来的个体和位置。离线运行 `cargo run --locked --release --bin simulate -- autonomy 6 town-pioneers` 可以逐日比较两种动物的分布和居民的施工记录。
+
 **小镇 v26 的远望与探路。** 观察者点选居民可以看上次发现住处积水的时间，以及当时是否站在远处。想另寻住处却没有合适住房或营建机会的居民，可以自行走到下一处观察点。点「附近动态 → 居民日常 → 外出探路」跟踪镜头内正在探路的人。虚线指向下一站，到达后再决定。见[住处与避险对照](docs/TOWN_RELOCATION.md#v26-远望与探路)。
 
-分散开局写 v26，读 v18 至 v25 的原进度。居民与受托观察新增 `outlook.housing.lastWet`，值为空或含 `tick` 和 `lookout`，旧记录或近处观察的 `lookout` 为空。计划目标 `scout` 只有一段行走，当前目的地为 `outlook.lookout`。全镇累计成功走完的段数见 `state.autonomy.goals.scout`，没有时为零。离线 `simulate autonomy` 的 `goal_scout` 列紧跟 `goal_relocate`。
+v26 起居民与受托观察新增 `outlook.housing.lastWet`，值为空或含 `tick` 和 `lookout`，旧记录或近处观察的 `lookout` 为空。计划目标 `scout` 只有一段行走，当前目的地为 `outlook.lookout`。全镇累计成功走完的段数见 `state.autonomy.goals.scout`，没有时为零。离线 `simulate autonomy` 的 `goal_scout` 列紧跟 `goal_relocate`。
 
 **小镇 v25 的个人任务。** 在观察者模式下点居民，区分「长期打算」和「眼下」的短期计划。展开「附近动态 → 居民日常」，点「寻找伴侣」或「另寻住处」轮换跟踪镜头内有这项打算的人。前者要求两个人各自有意愿，真实交谈后还要再次相遇。后者来自本人见过的住宅积水，实际换家才算完成。任务可以暂缓、到期或放下。见[个人任务与日常行动](docs/TOWN_AUTONOMY.md#个人任务与日常行动)。
 
