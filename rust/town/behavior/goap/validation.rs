@@ -20,14 +20,19 @@ impl Plan {
                         .into_iter()
                         .all(|x| (0.0..(cols * 100) as f64).contains(&x))
                         || !in_sight(at, to)
-                        || !matches!(self.steps.get(k + 1), Some(Step::Do(_)))
+                        || !matches!(
+                            self.steps.get(k + 1),
+                            Some(Step::Do(_) | Step::Contact(_, _))
+                        )
                     {
                         return false;
                     }
                     at = to;
                     continue;
                 }
-                Step::Do(a) => a,
+                Step::Contact(a, t) if version >= 24 && a.accepts(t) => a,
+                Step::Do(a) if !a.contact() => a,
+                _ => return false,
             };
             work += 1;
             let more = k + 1 < self.steps.len();
@@ -35,6 +40,7 @@ impl Plan {
                 || purpose(a).is_none()
                 || !changes.include(a)
                 || more && !search::preparation(a)
+                || version < 24 && more && a == UnloadRack
                 || version < 23 && more && matches!(a, Take | Settle) && self.goal != Goal::Relocate
             {
                 return false;

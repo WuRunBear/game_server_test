@@ -30,7 +30,7 @@ pub(super) enum Effect {
 pub(super) fn effect(a: Action) -> Effect {
     match a {
         Rest | Sleep => Effect::Recover,
-        Pickup | Harvest | Forage | Clip | TakeDry | Take => Effect::Obtain,
+        Pickup | Harvest | Forage | Clip | TakeDry | UnloadRack | Hunt | Take => Effect::Obtain,
         Store => Effect::Deposit,
         Settle => Effect::Residence,
         _ => Effect::Finish,
@@ -121,6 +121,10 @@ impl Facts {
                         self.stamina = self.stamina.checked_sub(2)?;
                         u16::from(crate::food::SERVING.units)
                     }
+                    Hunt => {
+                        self.stamina = self.stamina.checked_sub(2)?;
+                        1
+                    }
                     Harvest => {
                         self.stamina = self.stamina.saturating_sub(1);
                         1
@@ -156,6 +160,8 @@ impl Facts {
         let mut goal = purpose(op.action)?;
         let mut urgency = op.urgency;
         if let Some(value) = self.housing
+            && matches!(op.action, Settle | Store)
+            && self.home == Some(self.at.cell(d.s.cols))
             && d.r.house().is_some()
             && value >= urgency
         {

@@ -1,6 +1,7 @@
 use super::*;
 use crate::{World, world::Scene};
 use search::{Opportunity, solve};
+mod animals;
 mod relocation;
 
 fn fresh() -> World {
@@ -13,12 +14,7 @@ fn parts(w: &mut World) -> (&mut Town, &mut EcologySave) {
     (l.town.as_mut().unwrap(), &mut l.eco.state)
 }
 fn offer(action: Action, at: Option<Point>, urgency: u8) -> Opportunity {
-    Opportunity {
-        action,
-        at,
-        urgency,
-        peer: None,
-    }
+    wishes::bid(action, at, urgency.into())
 }
 fn grass(t: &Town, s: &EcologySave) -> Point {
     t.residents

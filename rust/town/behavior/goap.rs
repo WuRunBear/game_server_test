@@ -3,14 +3,17 @@
 use super::*;
 use std::collections::BTreeMap;
 
+mod animals;
 mod effects;
 mod experience;
 mod validation;
 use experience::Experience;
+mod leisure;
 mod search;
 #[cfg(test)]
 mod tests;
 mod wishes;
+mod work;
 
 const LIMIT: usize = 6;
 const RESERVE_TARGET: u16 = 8;
@@ -43,7 +46,7 @@ fn purpose(a: Action) -> Option<Goal> {
         Rest => Goal::Rest,
         Wash => Goal::Clean,
         Chat => Goal::Company,
-        Comfort => Goal::Care,
+        Comfort | Offer => Goal::Care,
         Play | Unwind => Goal::Fun,
         Weave | Practice => Goal::Craft,
         Exercise => Goal::Fitness,
@@ -52,8 +55,10 @@ fn purpose(a: Action) -> Option<Goal> {
             Goal::Build
         }
         Shelter => Goal::Shelter,
-        LeaveFood | Treat | SortSeed | SowBeans | SowTurnip | Compost | Water | Harvest
-        | Process | Sell | TakeDry | UnloadRack | Buy | Take | Pickup | Clip | Forage => Goal::Work,
+        Hunt | Drive | LeaveFood | Treat | SortSeed | SowBeans | SowTurnip | Compost | Water
+        | Harvest | Process | Sell | TakeDry | UnloadRack | Buy | Take | Pickup | Clip | Forage => {
+            Goal::Work
+        }
         _ => return None,
     })
 }
@@ -78,12 +83,20 @@ fn interest(seed: u32, index: usize) -> Goal {
 enum Step {
     Go(Point),
     Do(Action),
+    Contact(Action, Target),
 }
 impl Step {
+    fn target(&self) -> Option<Target> {
+        match self {
+            Self::Contact(_, target) => Some(*target),
+            _ => None,
+        }
+    }
+
     fn action(self) -> Action {
         match self {
             Self::Go(_) => Walk,
-            Self::Do(a) => a,
+            Self::Do(a) | Self::Contact(a, _) => a,
         }
     }
 }
@@ -195,7 +208,7 @@ impl Outlook {
         self.receipt(tick, action, ok);
     }
     // A step advances only on actual arrival or a successful work receipt.
-    pub(super) fn receipt(&mut self, tick: u64, a: Action, ok: bool) {
+    pub(in crate::town) fn receipt(&mut self, tick: u64, a: Action, ok: bool) {
         let Some(plan) = &mut self.plan else { return };
         if !ok || plan.steps[0].action() != a {
             self.end(
@@ -227,6 +240,7 @@ impl Outlook {
             .flat_map(|p| p.steps.iter().map(|x| x.action()))
             .collect();
         json!({"goal":active.map(|p|p.goal),"steps":steps,"peer":active.and_then(|p|p.peer).map(|i|format!("resident-{}",i+1)),
+            "animal":active.and_then(|p|p.steps.iter().find_map(Step::target)),
             "since":active.map(|p|p.since),"cost":active.map(|p|p.cost),"urgency":active.map(|p|p.urgency),
             "assessment":active.and_then(|p|p.assessment.map(|a|a.view(p.cost))),
             "experience":self.experience.view(), "focus":interest(seed,i),"housing":self.housing.view(),"completed":self.completed(),"abandoned":self.abandoned(),"last":self.last})
@@ -283,7 +297,7 @@ impl Outlook {
             && p.valid_steps(r, stores, version)
             && r.body
                 .working
-                .is_none_or(|w| p.steps[0] == Step::Do(w.action))
+                .is_none_or(|w| p.steps[0].action() == w.action && p.steps[0].target() == w.animal)
             && r.motion.goal.is_none_or(|g| p.steps[0] == Step::Go(g))
     }
 }
@@ -333,6 +347,14 @@ impl Town {
 }
 
 impl Resident {
+    // Infer only the immediate destination of a journey in progress.
+    // A later predicted step is not an incoming load or visible work.
+    pub(in crate::town) fn walking_to(&self, action: Action) -> Option<Point> {
+        let to = self.motion.goal?;
+        let plan = self.outlook.as_ref()?.plan.as_ref()?;
+        matches!(plan.steps.as_slice(), [Step::Go(p), next, ..] if *p == to && next.action() == action).then_some(to)
+    }
+
     pub(super) fn interrupt_route(&mut self, s: &EcologySave, tick: u64) {
         let Some(plan) = self.outlook.as_ref().and_then(|o| o.plan.as_ref()) else {
             return;
@@ -415,13 +437,6 @@ impl Town {
             );
             return false;
         }
-        let site = Access {
-            cols: s.cols,
-            position: at,
-            tick,
-            actor: Some(index),
-            home: r.house(),
-        };
         match next {
             Step::Go(p) if !danger_at(s, p) && in_sight(at, p) && p != at => {
                 if let Some(i) = visit {
@@ -431,11 +446,13 @@ impl Town {
                 r.activity = Walk;
                 true
             }
-            Step::Do(a) if site.begin(s, &self.stores, &mut r.body, a).is_ok() => {
-                r.activity = a;
+            Step::Do(a) | Step::Contact(a, _)
+                if self.begin_resident(s, index, tick, a, next.target()) =>
+            {
                 true
             }
             _ => {
+                let r = &mut self.residents[index];
                 r.outlook.as_mut().unwrap().end(tick, ResultKind::Failed);
                 r.activity = Blocked;
                 false

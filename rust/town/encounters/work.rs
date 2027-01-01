@@ -210,6 +210,9 @@ impl Town {
             b.end(tick, result.err().unwrap_or("ok"));
             if let Keeper::Resident(i) = task.key {
                 let r = &mut self.residents[i];
+                if let Some(o) = &mut r.outlook {
+                    o.receipt(tick, activity, result.is_ok());
+                }
                 if !r.body.alive() {
                     r.stop(s);
                 } else {
@@ -223,6 +226,15 @@ impl Town {
     }
 }
 impl Access {
+    pub(in crate::town) fn check_contact(
+        self,
+        s: &EcologySave,
+        b: &Human,
+        action: Action,
+        a: Animal,
+    ) -> Result<(), &'static str> {
+        check(s, b, self.position, self.tick, action, a, false)
+    }
     pub(in crate::town) fn start_contact(
         self,
         s: &EcologySave,
@@ -231,7 +243,7 @@ impl Access {
         action: Action,
         a: Animal,
     ) -> Result<(), &'static str> {
-        check(s, b, self.position, self.tick, action, a, false)?;
+        self.check_contact(s, b, action, a)?;
         self.start(stores, b, action)?;
         b.working.as_mut().unwrap().animal = Some(a.target);
         Ok(())

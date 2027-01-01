@@ -58,7 +58,7 @@ cargo run --locked --release -- empty
 
 | 场景 | 用途 | 场景存档 |
 | --- | --- | --- |
-| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v23，分散开局写 v23，原镇写 v17，内含生态 v10 |
+| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v24，分散开局写 v24，原镇写 v17，内含生态 v10 |
 | `outpost` | 3200 × 3200 前哨站，可与巡林员协作 | 前哨站读 v4 至 v6，写 v6，内含生态 v10 |
 | `wilds` | 大岛生态，玩家可观察、清草和移走枯落物 | 生态读 v8 至 v10，写 v10 |
 | `island` | 800 × 800 荒岛求生，支持浏览器试玩 | 可读取 v1 至 v8，写入 v8 |
@@ -192,7 +192,7 @@ cargo run --release --locked --bin simulate -- stress
 
 **小镇协议中的情绪。** 附近的 `resident`、`livestock`、`rabbit`、`vole`、`fox`、玩家私有的 `self` 和居民模型观察均提供 `affect`。`habitat.rabbits` 和 `habitat.voles` 仅汇总数量，地块不再提供 `rabbitAffect`、`voleAffect`。喜悦、恐惧、愤怒、悲伤、厌恶、惊讶分别为 `joy`、`fear`、`anger`、`sadness`、`disgust`、`surprise`。觅食、避险、结伴、探索分别为 `appetite`、`shelter`、`social`、`curiosity`。各项均为 0 至 100 的强度。服务端按现有存档中的身体、环境和行动结果推导，客户端不能写入。
 
-**居民的行动。** 默认每步 50 毫秒，一个岛日 1,200 步。居民在行动完成、遇险、需求变化或休息结束时重新判断。分散小镇结合[行为树](rust/town/behavior.rs)和[目标导向行动规划（GOAP）](rust/town/behavior/goap.rs)，原镇沿用行为树。途中每步按速度推进，可以斜向穿过草地或涉水，也会因危险或食物耗尽中断。居民会参考附近家人的负重和在途任务估计缺口。计划不预占资源，跨日不重置路线。
+**居民的行动。** 默认每步 50 毫秒，一个岛日 1,200 步。居民在行动完成、遇险、需求变化或休息结束时重新判断。分散小镇的日常行动由[目标导向行动规划（GOAP）](rust/town/behavior/goap.rs)选择。[决策入口](rust/town/behavior.rs)另行处理外部指令、紧急避险和已接受的交换。原镇保留行为树对照。途中每步按速度推进，可以斜向穿过草地或涉水，也会因危险或食物耗尽中断。居民会参考附近家人的负重和在途任务估计缺口。计划不预占资源，跨日不重置路线。
 
 **位置与存档。** `resident`、`livestock`、`rabbit`、`vole` 和 `fox` 均提供 `id`、`x`、`y`、`cellId` 和 `moving`。坐标可带小数，`cellId` 用于分区检索和统计。同一片地可以有多只狐狸，按 `fox-编号` 遍历个体，旧字段 `habitat.fox` 最多表示其中一只。`rabbit-编号`、`vole-编号` 跨地块和重启保持不变，另有 `age`（天）、`energy`、`nutrients` 和 `activity`（`resting`、`roaming`、`fleeing`、`grazing`、`hungry`）。在途家畜、兔、鼠的 `shootId` 指向计划取食的 `life-编号`。若没有目标或目标坐标在服务端同步范围外，值为 `null`。目标可能已被他人采走。家畜另有 `eaten`（胃中尚未消化的量）和 `ration`（胃容量）。
 
@@ -200,9 +200,9 @@ cargo run --release --locked --bin simulate -- stress
 
 **地表协议。** 小镇的 `game.state.soilSpacing` 为 25，`deepAbove` 为 20。每个 `habitat.ground` 含 `water`、`minerals`、`depth` 三个长度 16 的行优先数组。土壤水和养分按所在小区读取，水深在小区中心之间双线性插值后四舍五入。水深是 0 至 40 的风险指标。玩家私有 `self` 有 `depth`、`soilWater`、`minerals`、`burning`、`grassNear` 和 `actionTargets`。玩家私有记录、居民和动物的 `exposure` 给出 `wet`、`air`（均为 0 至 100）及 `alive`。动物死亡后移出活动名单，离开视野也会使记录消失。
 
-**小镇 v23 的行动规划。** 打开 `play-town.cmd`，进入观察者模式，点选一名正在执行计划的居民。详情显示选定方案时的收益、耗时折价、风险和经验修正。展开「近期行动经验」看本人最近在何时、何地成功或失败。规划器会根据动作缺少的条件寻找材料，比较休息、采集、取粮、入住和存放等组合，按实际结果改变下一次选择。详见[通用行动规划](docs/TOWN_AUTONOMY.md#从缺少的条件寻找行动)。
+**小镇 v24 的行动规划。** 劳动、营建、生活需求、社交和动物互动在同一轮比较。居民可能先歇脚、采草再递给动物，也可能用同一捆草铺床或添饲料。追猎与其他食物来源竞争，猎物逃掉就无法凭这次捕猎进食。 打开 `play-town.cmd`，进入观察者模式，点选一名正在执行计划的居民。详情显示选定方案时的收益、耗时折价、风险和经验修正，涉及动物时还可看目标个体。展开「近期行动经验」看本人最近在何时、何地成功或失败。规划器会根据动作缺少的条件寻找材料，比较休息、采集、取粮、入住和存放等组合，按实际结果改变下一次选择。详见[通用行动规划](docs/TOWN_AUTONOMY.md#从缺少的条件寻找行动)。
 
-居民和受托控制者的 `outlook.assessment` 可为空，含 `benefit/timeCost/risk/experience/score`。`outlook.experience` 至多 8 条，每条含 `action/tick/ok/x/y`。旧回放可以缺少这些字段。分散小镇 v18 至 v22 存档保留已有进度，在途旧计划不补写分数，新增经历从真实回执开始。原镇继续写 v17。
+居民和受托控制者可见 `outlook.animal`，为剩余计划中的目标动物编号，无目标时为空。`outlook.assessment` 可为空，含 `benefit/timeCost/risk/experience/score`。`outlook.experience` 至多 8 条，每条含 `action/tick/ok/x/y`。旧回放可以缺少这些字段。分散小镇 v18 至 v23 存档保留已有进度，在途旧计划不补写分数，新增经历从真实回执开始。原镇继续写 v17。
 
 **小镇 v22 的住处与避险。** 在 `play-town.cmd` 的观察者模式中展开「附近动态 → 居民日常」，跟踪镜头内避险中或搬过家的居民。居民会记住在自家门前亲眼见到的积水，分段寻找出路，权衡建屋与迁居。个人所见和上次搬家见 `outlook.housing`，全镇统计见 `state.autonomy.housing`。迁居目标为 `relocate`。分散开局中 `take` 也允许住户从自家取粮，访客没有住户权限。v18 至 v21 存档保留原进度，新增住处记忆从空开始。详见[行为、存档和同起点复验](docs/TOWN_RELOCATION.md)。
 

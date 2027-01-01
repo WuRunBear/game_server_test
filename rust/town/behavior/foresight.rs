@@ -33,6 +33,9 @@ impl Decision<'_> {
             if other
                 .plan
                 .is_some_and(|p| p.action == Store && p.target == home)
+                || other
+                    .walking_to(Store)
+                    .is_some_and(|p| self.site(p).target(self.s, self.stores, Store) == home)
             {
                 returning += other.body.carrying;
             }

@@ -259,7 +259,7 @@ impl Town {
                 "rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
                 "strategy":self.preparedness(s,tick,index,false),
                 "outlook":r.outlook.as_ref().map(|o|o.view(s.seed,index)),
-                "seekingRoof":r.plan.is_some_and(|t| t.action==Action::Shelter),
+                "seekingRoof":r.plan.is_some_and(|t| t.action==Action::Shelter) || r.walking_to(Action::Shelter).is_some(),
                 "x":p.x,"y":p.y,"moving":r.motion.goal.is_some(),"name":self.name(index),"home":r.house().map(|h|format!("h{h}")),
                 "cellId":format!("h{}",r.cell),"activity":r.activity,
                 "hunger":r.body.hunger,"stamina":r.body.stamina,"carrying":r.body.carrying,

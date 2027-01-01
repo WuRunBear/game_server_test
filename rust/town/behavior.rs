@@ -1,5 +1,5 @@
-//! A reactive priority selector. Each branch either fails its condition,
-//! runs a walk -> work sequence (remembered in plan), or completes locally.
+//! Pioneer residents compare local plans. The original scenarios retain
+//! their reactive selector for reproducible control populations.
 //! No remote resources are reserved while walking.
 use super::actions::{Access, Action::*, LOCAL, REACH, SIGHT};
 use super::*;
@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use travel::center;
 
-mod encounters;
 mod expansion;
 mod foresight;
 pub(super) mod goap;
@@ -626,11 +625,16 @@ impl Decision<'_> {
         }
         self.go_home().or_else(|| self.local(Rest))
     }
-    fn select(&self) -> Option<Intent> {
+    fn intent(&self) -> Option<Intent> {
         if self.danger() {
             return self.r.order.filter(|p| {
                 p.action == Walk && !danger_at(self.s, travel::at(p.target, self.s.cols))
             });
+        }
+        if self.r.outlook.is_some() {
+            // Explicit instructions and unfinished walks from older saves.
+            // No autonomous task is nominated before the search.
+            return self.r.order.or(self.r.plan);
         }
         // Higher-priority branches interrupt a running sequence. A failed
         // arrival never grants a duplicate meal or harvest.
@@ -766,6 +770,11 @@ impl Town {
         observation["roof"] = json!(local.building());
         observation["shelterNeed"] = json!(local.need);
         Some(observation)
+    }
+    fn choices_for(&self, d: &Decision<'_>) -> std::vec::IntoIter<Intent> {
+        let mut result = d.choices();
+        result.extend(self.animal_choices(d.s, d.tick, d.r.motion.position, &d.r.body));
+        result.into_iter()
     }
     pub(crate) fn submit(
         &mut self,
@@ -1055,18 +1064,15 @@ impl Town {
         }
         let mut d = self.decision(s, tick, index);
         d.guest_near = self.guest_at_leisure(index, tick, players);
-        let intent = d.select();
-        if self.contacts.is_some()
-            && let Some(plan) = self.choose_encounter(&d, intent)
-        {
-            self.send_to_animal(s, tick, index, plan);
-            return;
-        }
-        if d.r.outlook.is_some()
-            && let Some(proposal) = d.deliberate(intent)
-        {
-            self.start_plan(s, index, tick, proposal);
-            return;
+        let mut intent = d.intent();
+        if d.r.outlook.is_some() && intent.is_none() && !d.danger() {
+            if let Some(proposal) = d.deliberate(self) {
+                self.start_plan(s, index, tick, proposal);
+                return;
+            }
+            // No rewarding local plan. A remembered address can still
+            // motivate a walk without inspecting the pantry remotely.
+            intent = d.go_home();
         }
         // Without a current food sighting, an old report can justify a
         // scouting leg. Do not look up conditions at the remembered point.
@@ -1087,7 +1093,8 @@ impl Town {
         } else {
             None
         };
-        if intent.is_some_and(|i| i.action.leisure())
+        if d.r.outlook.is_none()
+            && intent.is_some_and(|i| i.action.leisure())
             && let Some((peer, goal)) = d.visit()
         {
             let r = &mut self.residents[index];
@@ -1123,21 +1130,35 @@ impl Town {
             };
             return;
         };
-        let access = Access {
+        self.begin_resident(s, index, tick, task.action, task.animal);
+    }
+
+    // Controller orders, pending journeys and planned work share the
+    // same live checks. In particular a sighting never follows a target.
+    fn begin_resident(
+        &mut self,
+        s: &EcologySave,
+        index: usize,
+        tick: u64,
+        action: Action,
+        target: Option<Target>,
+    ) -> bool {
+        let animal = target.and_then(|t| self.animal(s, tick, t));
+        let r = &mut self.residents[index];
+        let site = Access {
             cols: s.cols,
             actor: Some(index),
             home: r.house(),
             tick,
             position: r.motion.position,
         };
-        r.activity = if access
-            .begin(s, &self.stores, &mut r.body, task.action)
-            .is_ok()
-        {
-            task.action
-        } else {
-            Blocked
+        let result = match animal {
+            Some(a) => site.start_contact(s, &self.stores, &mut r.body, action, a),
+            None if target.is_some() => Err("escaped"),
+            None => site.begin(s, &self.stores, &mut r.body, action),
         };
+        r.activity = if result.is_ok() { action } else { Blocked };
+        result.is_ok()
     }
 }
 

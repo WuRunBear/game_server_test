@@ -2786,7 +2786,7 @@ function showNeeds(id,n,shelterNeed) {
 // Only residents have public identities. 'visitor' never identifies a player.
 const companionName=(id,visible=subjects)=>id==='visitor'?'访客':visible.get(id)?.name || '居民 '+shortId(id);
 const goalNames={
-  meal:'填饱肚子',sleep:'睡一觉',clean:'洗去污垢',company:'找人作伴',care:'关心同伴',fun:'调剂心情',
+  meal:'填饱肚子',sleep:'睡一觉',clean:'洗去污垢',company:'找人作伴',care:'提供照料',fun:'调剂心情',
   craft:'精进手艺',fitness:'增强体能',stores:'储备食物',shelter:'寻找庇护',relocate:'迁居',
   build:'营建聚落',work:'处理日常事务',rest:'恢复体力'
 };
@@ -2799,6 +2799,7 @@ const plannedGoal=e=>e?.exposure?.alive!==false && goalNames[e?.outlook?.goal];
 function goalContext(e) {
   const n=e.needs;
   const held='手持 '+e.carrying+' 份',energy='体力 '+e.stamina+'/10';
+  if(e.outlook.animal && e.outlook.goal==='care')return energy+' · '+held;
   switch(e.outlook.goal){
     case 'meal':return '饥饿 '+e.hunger+'/12 · '+held;
     case 'sleep':case 'rest':return energy;
@@ -2863,8 +2864,9 @@ function showOutlook(e) {
   text('goalName',active?'打算'+active:e.exposure?.alive===false?'计划已停止':'暂无计划');
   text('goalUrgency',active?'紧迫度 '+p.urgency+'/100':'');
   text('goalContext',active?goalContext(e):'');
-  const peer=subjects.get(p.peer);
-  text('goalPeer',active && p.peer?'目标同伴 · '+companionName(p.peer)+(peer && inView(peer)?' · 相隔 '+Math.ceil(Math.hypot(e.x-peer.x,e.y-peer.y)):' · 不在画面内'):'');
+  const target=p.animal || p.peer,other=subjects.get(target);
+  const label=!target?'':p.animal?'目标动物 · '+encounterLabel(p.animal):'目标同伴 · '+companionName(p.peer);
+  text('goalPeer',active && target?label+(other && inView(other)?' · 相隔 '+Math.ceil(Math.hypot(e.x-other.x,e.y-other.y)):' · 不在画面内'):'');
   const list=$('goalSteps'),current=e.working?.action || (e.moving?'walk':null);
   const key=[current,...steps].join('/');
   if(list.dataset.key!==key){
@@ -3052,8 +3054,11 @@ function sharedEvent(e,last,other,visible) {
     daily:true,kind:'resident',icon:'resident',tick:last.tick,cell:e.cellId,x:e.x,y:e.y,
     verb:'和'+name+'结伴',note,tag:memory?.times>1?'重逢':'结伴'};
 }
+function encounterLabel(id,group=subjects){
+  return group.get(id)?actorName(group.get(id)):({'fox':'狐狸','resident':'居民','rabbit':'野兔','vole':'田鼠','livestock':'家畜'}[id.split('-')[0]]||'动物')+' '+shortId(id);
+}
 function encounterNames(x,group=subjects){
-  const label=id=>group.get(id)?actorName(group.get(id)):({'fox':'狐狸','resident':'居民','rabbit':'野兔','vole':'田鼠','livestock':'家畜'}[id.split('-')[0]]||'动物')+' '+shortId(id);
+  const label=id=>encounterLabel(id,group);
   const target=label(x.animal),peer=x.actor?label(x.actor):x.other?label(x.other):'访客';
   return ({approach:target+'走向递草的'+peer,offer:peer+'喂了'+target,refused:peer+'没能喂到'+target,hunt:peer+'捕获'+target,missed:peer+'没能抓住'+target,
     drive:peer+'驱赶'+target,bitten:target+'咬伤了'+peer,flee:target+'避开'+peer,follow:target+'跟随'+peer,

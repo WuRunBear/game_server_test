@@ -255,7 +255,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=23, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=24, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
@@ -530,7 +530,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: if self.stores.scattered() { 23 } else { 17 },
+            version: if self.stores.scattered() { 24 } else { 17 },
             ecology,
             settlement: self.clone(),
         }

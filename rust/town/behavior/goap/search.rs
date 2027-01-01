@@ -14,6 +14,28 @@ pub(super) struct Opportunity {
     pub at: Option<Point>,
     pub urgency: u8,
     pub peer: Option<usize>,
+    pub animal: Option<Animal>,
+    pub risk: i32,
+}
+impl Opportunity {
+    pub(super) fn check(
+        &self,
+        d: &Decision<'_>,
+        site: Access,
+        b: &Human,
+    ) -> Result<(), &'static str> {
+        if let Some(animal) = self.animal {
+            site.check_contact(d.s, b, self.action, animal)
+        } else {
+            site.check(d.s, d.stores, b, self.action)
+        }
+    }
+    fn step(&self) -> Step {
+        match self.animal {
+            Some(a) => Step::Contact(self.action, a.target),
+            None => Step::Do(self.action),
+        }
+    }
 }
 #[derive(Clone)]
 struct Node {
@@ -67,7 +89,7 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
     let mut closed = Vec::new();
     let mut best = None;
     let mut score = outside;
-    // Even the shortest work costs at least the maximum reward for
+    // Only work costing at least three points earns a bonus for
     // a good memory. The most a deposit can add is four meals.
     let ceiling = ops.iter().map(|o| i32::from(o.urgency)).max()?
         + if ops.iter().any(|o| o.action == Store) {
@@ -90,7 +112,7 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
         let depth = node
             .steps
             .iter()
-            .filter(|s| matches!(s, Step::Do(_)))
+            .filter(|s| !matches!(s, Step::Go(_)))
             .count()
             + 1;
         for op in ops {
@@ -115,9 +137,7 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
                 home: state.home,
                 ..d.site(at)
             };
-            if site.check(d.s, d.stores, &shadow, a).is_err()
-                || state.apply(op, site, &shadow, d).is_none()
-            {
+            if op.check(d, site, &shadow).is_err() || state.apply(op, site, &shadow, d).is_none() {
                 continue;
             }
             let water = sample(d.s, at).depth;
@@ -126,7 +146,7 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
             } else {
                 i32::from(water) * 2 + i32::from(d.r.body.exposure.wet) / 5
             };
-            let penalty = node.penalty + risk + soaking;
+            let penalty = node.penalty + risk + soaking + op.risk;
             let experience = node.experience
                 + d.r
                     .outlook
@@ -147,7 +167,7 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
             if trip > 0 {
                 steps.push(Step::Go(at))
             }
-            steps.push(Step::Do(a));
+            steps.push(op.step());
             if let Some((goal, urgency, benefit)) = bid {
                 let assessment = Assessment {
                     benefit,
