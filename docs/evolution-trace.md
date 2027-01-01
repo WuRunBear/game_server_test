@@ -129,15 +129,17 @@ entries. The recorder then writes `meta.gameId: "survival-island-town"` or
 `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED`), while the JSONL record fields
 and schema stay identical to default survival; the default 2-day island-town
 lab completes 42 buildings at tick 1900 and the default 2-day island-life lab
-keeps 50/50 islanders (0 deaths, this probe run 0.574/0.617/0.630/0.618
+keeps 50/50 islanders (0 deaths, this probe run 0.686/0.747/0.707/0.689
 ms/tick for 2/5/10/20d, 4 planned settlements at every probe, transitions
-4/0/6/0/0, 4/0/9/1/0, 4/0/11/2/0, 4/0/14/5/0, tasks created/completed/expired/
-active 13/6/0/7, 28/17/10/1, 47/28/18/1, 83/56/26/1; stage distributions 2d
-2 camp+2 village, 5d 1 camp+2 village+1 town, 10d 3 village+1 town, 20d 1
-camp+1 village+2 towns; rabbits 104 / boars 31–53 stay food-limited below
-caps, wolves 4/4/2/0; island-life map payload adds `"5": "path"` for planned
-lane/lot/trail tiles and the observer renders it as 小径; storage/settlement/
-LifeTasks fields and task events are not traced)
+4/0/8/0/0, 4/0/11/2/0, 4/0/13/4/0, 4/0/16/6/0, tasks created/completed/expired/
+active 18/8/0/10, 33/13/15/5, 49/29/19/1, 86/61/23/2; stage distributions 2d
+4 village, 5d 3 village+1 town, 10d 1 camp+1 village+2 towns, 20d 2
+village+2 towns; animals live in herds (rabbits 109/105/84/102, boars
+35/52/46/18, wolves 8 throughout; herd counts 12/11/9/6) and appear as
+clusters in the trace map; island-life map payload adds `"5": "path"` for
+planned lane/lot/trail tiles and the observer renders it as 小径; storage/
+settlement/LifeTasks fields, `LifeCreature.herdId` and task events are not
+traced)
 with the unchanged schema.
 
 Then start the observer server and open the live dashboard:

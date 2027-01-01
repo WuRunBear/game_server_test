@@ -924,7 +924,10 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   every `LifeStorage` entity (must be on a storehouse, positive capacity,
   exact stock keys/counts, total ≤ capacity, unknown keys rejected; every
   storehouse must carry one; LifeStorage on non-storehouse rejected), every
-  `LifeAgent` membership/stage and `LifeTasks` (required; missing state throws,
+  `LifeAgent` membership/stage, every `LifeCreature` (required on every
+  rabbit/boar/wolf: plain object, species enum, energy/water 0..100, sex m/f,
+  non-negative safe integer ageTicks/cooldownUntilTick, non-empty `herdId`) and
+  `LifeTasks` (required; missing state throws,
   task ids/unique/settlement/kind/progress<target/target≥1/one active task per
   settlement+kind/unique non-null assignee/assignee null or nonempty
   string/ticks/nextId>max; goals cover every settlement once with matching
@@ -999,29 +1002,29 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   `dissolved` event + `settlementDissolved`; village/town require
   `litCampfires >= 1`; regression checks lit<1 for village/town, facility loss,
   and structures<=0 for settled stages; events plant/harvest/build
-  buildingKind). Default planned-map lab: 50/50 survivors, 0 deaths, this probe run
-  0.574/0.617/0.630/0.618 ms/tick for 2/5/10/20d, 4 settlements at every probe
-  (2d 2 camp+2 village, 50/0 members/unaffiliated, 2 storehouses/0 workshops,
-  storage total 0, 3 crops (1 ready), 0 leisure, 0 refuels, 14/14 lit fires,
-  11 shelters, 636 entities, tasks active/created/completed/expired 7/13/6/0;
-  5d 1 camp+2 village+1 town, 50/0, 4/3 storehouses/workshops, deposits
-  27/withdrawals 32/eat 10, storage total 25 (wood 23/stone 2), live crops
-  11/ready 5 (cumulative plant 11/harvest 29), 50 leisure, 53 refuels, 8/15
-  lit fires, 13 shelters, 673 entities, transitions 4/0/9/1/0, tasks
-  1/28/17/10; 10d 3 village+1 town, 50/0, 4/4, deposits 77/withdrawals 77/eat
-  51, storage total 12 (food 1/wood 4/stone 7), live crops 12/ready 8
-  (plant 12/harvest 64), 287 leisure, 134 refuels, 9/15 lit fires, 15
-  shelters, 676 entities, transitions 4/0/11/2/0, tasks 1/47/28/18; 20d 1
-  camp+1 village+2 towns, 50/0, 4/4, deposits 191/withdrawals 100/eat 170,
-  storage total 8 (food 3/wood 0/stone 5), live crops 14/ready 11 (plant
-  14/harvest 151), 834 leisure, 316 refuels, 8/15 lit fires, 18 shelters, 678
-  entities, 50/50 survivors, 0 NPC deaths, transitions 4/0/14/5/0, tasks
-  1/83/56/26 (completedByKind build_storehouse 4/build_workshop 3/
-  stockpile_food 23/harvest_crops 21/craft_tool 5)); all day-20 settlements
-  non-survival with storehouse/workshop/crops ≥1 (`settlement-1` camp,
-  `settlement-2`/`settlement-3` towns, `settlement-4` village); rabbits 104 /
-  boars 31–53 food-limited below safety caps 110/55, wolves 4/4/2/0;
-  stone recovered 0/73/153/167. Storage food is 0/0/1/3 because stored food is consumed; facility thresholds +
+  buildingKind). Default planned-map + herd lab: 50/50 survivors, 0 deaths, this probe run
+  0.686/0.747/0.707/0.689 ms/tick for 2/5/10/20d, 4 settlements at every probe
+  (2d 4 village, 50/0 members/unaffiliated, 4 storehouses/0 workshops, storage
+  total 4, 6 crops (3 ready), 0 leisure, 0 refuels, 15/15 lit fires, 13
+  shelters, 657 entities, tasks active/created/completed/expired 10/18/8/0,
+  animals 109/35/8 in 12 herds; 5d 3 village+1 town, 50/0, 4/3
+  storehouses/workshops, deposits 16/withdrawals 24/eat 0, storage total 13
+  (food 1/wood 11/stone 1), crops live 13/ready 13 (plant 13/harvest 20), 16
+  leisure, 47 refuels, 9/15 lit fires, 16 shelters, 683 entities, transitions
+  4/0/11/2/0, tasks 5/33/13/15, animals 105/52/8 in 11 herds; 10d 1 camp+1
+  village+2 towns, 50/0, 4/3, deposits 74/withdrawals 46/eat 62, storage total
+  16 (food 2/wood 8/stone 6), crops live 13/ready 10 (plant 13/harvest 51),
+  293 leisure, 143 refuels, 10/15 lit fires, 16 shelters, 656 entities,
+  transitions 4/0/13/4/0, tasks 1/49/29/19, animals 84/46/8 in 9 herds; 20d 2
+  village+2 towns, 48/2, 4/4, deposits 164/withdrawals 65/eat 166, storage
+  total 13 (food 1/wood 0/stone 12), crops live 14/ready 4 (plant 14/harvest
+  122), 796 leisure, 301 refuels, 8/15 lit fires, 16 shelters, 648 entities,
+  50/50 survivors, 0 NPC deaths, transitions 4/0/16/6/0, tasks 2/86/61/23
+  (completedByKind build_storehouse 4/build_workshop 4/stockpile_food 24/
+  harvest_crops 22/craft_tool 7), animals 102/18/8 in 6 herds); all day-20
+  settlements non-survival with storehouse/workshop/crops ≥1 (`settlement-1`/
+  `settlement-2` village, `settlement-3`/`settlement-4` town); stone recovered
+  0/73/157/176. Storage food is 0/0/1/3 because stored food is consumed; facility thresholds + Storage food is 0/0/1/3 because stored food is consumed; facility thresholds +
   preference tuning produce all three settled stages by day 5; stage thresholds
   are slice tuning
   for the low-pop/simple-structure vertical slice, not full town content. Use a
@@ -1034,8 +1037,8 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   scenarios default to `192`. With 300 villagers at radius 192, join state is
   large (~180 KB) and an active client can see ~0.4–0.6 MB/s peak while the
   town is busy; the default island-life world (50 islanders + animals/360
-  resources + facilities/crops/tasks at radius 192, ~635–694 entities across
-  2–20 days after the facilities/tasks slices) measured comparable join
+  resources + facilities/crops/tasks at radius 192, ~648–683 entities across
+  2–20 days after the facilities/tasks/herd slices) measured comparable join
   state/steady-state per active client in legacy full-upsert captures (~189 KB
   initial / ~0.45 MB/s before the latest entity additions; `LifeStorage` adds a
   small cadence-8 component per storehouse and `LifeTasks` a small cadence-10

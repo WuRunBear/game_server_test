@@ -80,6 +80,7 @@ import {
   playerSpawnPosition,
   getPortalSpawns,
   getTraderSpawn,
+  ISLET_SPACE,
   islandLifeExclusionTiles,
   islandLifePlanForMap,
   ISLAND_LIFE_LAYOUT_VERSION,
@@ -100,6 +101,10 @@ import {
   type LifeSettlementLotKind,
   type Vec2,
 } from "./map.js";
+import {
+  planAnimalHerds,
+  type AnimalHerdPlan,
+} from "./life-herds.js";
 import {
   ISLAND_LIFE_CONFIG,
   ISLAND_LIFE_SCENARIO,
@@ -457,6 +462,8 @@ export interface LifeCreatureComponent {
   sex: "m" | "f";
   ageTicks: number;
   cooldownUntilTick: number;
+  /** Persisted herd/warren/pack id (`rabbit-1`, `boar-2`, `wolf-1`, ...). */
+  herdId: string;
 }
 
 export interface LifeAgentComponent {
@@ -1073,6 +1080,55 @@ const ANIMAL_SPECIES_CAP: Readonly<Record<LifeSpecies, number>> = {
   rabbit: ISLAND_LIFE_MAX_RABBITS,
   boar: ISLAND_LIFE_MAX_BOARS,
   wolf: ISLAND_LIFE_MAX_WOLVES,
+};
+/** Shared herd territory radius around its home anchor. */
+const ANIMAL_HERD_TERRITORY_RADIUS: Readonly<Record<LifeSpecies, number>> = {
+  rabbit: 12,
+  boar: 14,
+  wolf: 20,
+};
+/** Per-herd soft carrying capacity: births pause when a herd is full. */
+const ANIMAL_HERD_MAX_SIZE: Readonly<Record<LifeSpecies, number>> = {
+  rabbit: 26,
+  boar: 18,
+  wolf: 8,
+};
+/** Members farther than this from the herd centroid regroup toward it. */
+const ANIMAL_HERD_COHESION_RADIUS: Readonly<Record<LifeSpecies, number>> = {
+  rabbit: 4.5,
+  boar: 5.5,
+  wolf: 7,
+};
+/** Individual slot spread around the shared herd roam target. */
+const ANIMAL_HERD_SPREAD: Readonly<Record<LifeSpecies, number>> = {
+  rabbit: 1.8,
+  boar: 2.2,
+  wolf: 2.0,
+};
+const ANIMAL_HERD_ROAM_MIN_TICKS: Readonly<Record<LifeSpecies, number>> = {
+  rabbit: 110,
+  boar: 160,
+  wolf: 200,
+};
+const ANIMAL_HERD_ROAM_VARIANCE: Readonly<Record<LifeSpecies, number>> = {
+  rabbit: 80,
+  boar: 110,
+  wolf: 130,
+};
+const ANIMAL_HERD_ALERT_RADIUS: Readonly<Record<LifeSpecies, number>> = {
+  rabbit: 12,
+  boar: 11,
+  wolf: 0,
+};
+const ANIMAL_THREAT_WOLF_RADIUS: Readonly<Record<LifeSpecies, number>> = {
+  rabbit: 6,
+  boar: 5,
+  wolf: 0,
+};
+const ANIMAL_THREAT_HUNTER_RADIUS: Readonly<Record<LifeSpecies, number>> = {
+  rabbit: 5.5,
+  boar: 4.5,
+  wolf: 0,
 };
 
 // ---------------------------------------------------------------------------
@@ -1852,6 +1908,7 @@ export interface LifeNpcRuntime {
 interface LifeAnimalRuntime {
   eid: EntityId;
   species: LifeSpecies;
+  herdId: string;
   homeX: number;
   homeY: number;
   targetEid: EntityId | null;
@@ -1862,6 +1919,28 @@ interface LifeAnimalRuntime {
   nextWanderTick: number;
   behavior: string;
   nav: LifeMoveNavState;
+}
+
+interface LifeHerdRuntime {
+  id: string;
+  species: LifeSpecies;
+  /** Fixed territory anchor (initial group centroid; current centroid on restore). */
+  homeX: number;
+  homeY: number;
+  /** Shared roam / forage target all members orient around. */
+  roamX: number;
+  roamY: number;
+  nextRoamTick: number;
+  lastRoamTick: number;
+  members: Set<EntityId>;
+  /** Prey alert position for rabbits/boars; pack quarry for wolves. */
+  alertX: number;
+  alertY: number;
+  alertUntilTick: number;
+  targetEid: EntityId | null;
+  targetUntilTick: number;
+  /** Pack-level digestion/cooldown after a successful kill. */
+  huntReadyTick: number;
 }
 
 export interface LifeStatsCounters {
@@ -1990,6 +2069,7 @@ interface LifeRuntime {
   npcs: LifeNpcRuntime[];
   npcByEid: Map<EntityId, LifeNpcRuntime>;
   animals: Map<EntityId, LifeAnimalRuntime>;
+  herds: Map<string, LifeHerdRuntime>;
   nodes: ResourceNodeInfo[];
   nodeReservations: Map<EntityId, EntityId>;
   preyReservations: Map<EntityId, EntityId>;
@@ -2074,6 +2154,7 @@ function createRuntimeForWorld(world: World): LifeRuntime {
   }
 
   const animals = new Map<EntityId, LifeAnimalRuntime>();
+  const herds = new Map<string, LifeHerdRuntime>();
   const animalEids = world
     .query(LifeCreature)
     .slice()
@@ -2082,9 +2163,14 @@ function createRuntimeForWorld(world: World): LifeRuntime {
     const creature = world.getComponent(eid, LifeCreature);
     const transform = world.getTransform(eid);
     if (!creature || !transform || transform.space !== DEFAULT_SPACE) continue;
+    const herdId =
+      typeof creature.herdId === "string" && creature.herdId.length > 0
+        ? creature.herdId
+        : `${creature.species}-solo-${eid}`;
     animals.set(eid, {
       eid,
       species: creature.species,
+      herdId,
       homeX: transform.x,
       homeY: transform.y,
       targetEid: null,
@@ -2096,6 +2182,60 @@ function createRuntimeForWorld(world: World): LifeRuntime {
       behavior: "idle",
       nav: createLifeMoveNavState(),
     });
+    let herd = herds.get(herdId);
+    if (!herd) {
+      herd = {
+        id: herdId,
+        species: creature.species,
+        homeX: transform.x,
+        homeY: transform.y,
+        roamX: transform.x,
+        roamY: transform.y,
+        nextRoamTick: world.tick + 40 + (hash32(hashString(herdId), seed, 0x4f11) % 70),
+        lastRoamTick: world.tick,
+        members: new Set<EntityId>(),
+        alertX: 0,
+        alertY: 0,
+        alertUntilTick: 0,
+        targetEid: null,
+        targetUntilTick: 0,
+        huntReadyTick: 0,
+      };
+      herds.set(herdId, herd);
+    }
+    herd.members.add(eid);
+  }
+  for (const herd of herds.values()) {
+    let sx = 0;
+    let sy = 0;
+    let count = 0;
+    for (const memberEid of herd.members) {
+      const memberTransform = world.getTransform(memberEid);
+      if (!memberTransform || memberTransform.space !== DEFAULT_SPACE) continue;
+      sx += memberTransform.x;
+      sy += memberTransform.y;
+      count += 1;
+    }
+    if (count > 0) {
+      herd.homeX = round2(sx / count);
+      herd.homeY = round2(sy / count);
+      herd.roamX = herd.homeX;
+      herd.roamY = herd.homeY;
+    }
+    for (const memberEid of herd.members) {
+      const animal = animals.get(memberEid);
+      if (animal) {
+        animal.homeX = herd.homeX;
+        animal.homeY = herd.homeY;
+      }
+    }
+  }
+  for (const animal of animals.values()) {
+    const herd = herds.get(animal.herdId);
+    if (herd) {
+      animal.homeX = herd.homeX;
+      animal.homeY = herd.homeY;
+    }
   }
 
   const nodes: ResourceNodeInfo[] = [];
@@ -2150,6 +2290,7 @@ function createRuntimeForWorld(world: World): LifeRuntime {
     npcs,
     npcByEid,
     animals,
+    herds,
     nodes,
     nodeReservations: new Map(),
     preyReservations: new Map(),
@@ -2270,6 +2411,7 @@ function createInitialLifeCreature(
   species: LifeSpecies,
   eid: EntityId,
   seed: number,
+  herdId: string = `${species}-solo-${eid}`,
 ): LifeCreatureComponent {
   const roll = (salt: number): number =>
     hash32(seed, eid, ANIMAL_SEED_SALT + salt) / 4294967296;
@@ -2287,6 +2429,7 @@ function createInitialLifeCreature(
     sex,
     ageTicks,
     cooldownUntilTick: Math.floor(cooldownBase + roll(5) * cooldownRange),
+    herdId,
   };
 }
 
@@ -2309,47 +2452,116 @@ export function spawnIslandLifeWorld(world: World): void {
   for (const kind of ["rabbit", "boar"] as const) {
     for (const eid of world.findByKind(kind).slice().sort((a, b) => a - b)) {
       if (world.hasComponent(eid, LifeCreature)) continue;
-      world.setComponent(eid, LifeCreature, createInitialLifeCreature(kind, eid, seed));
+      const transform = world.getTransform(eid);
+      const herdId =
+        transform?.space === ISLET_SPACE ? `islet-${kind}` : `${kind}-pending-${eid}`;
+      world.setComponent(eid, LifeCreature, createInitialLifeCreature(kind, eid, seed, herdId));
     }
   }
 
   const occupiedTiles = new Set<string>();
+  const existingCenters: Vec2[] = [];
   for (const eid of world.entityIds()) {
     const transform = world.getTransform(eid);
-    if (transform && transform.space === DEFAULT_SPACE) {
-      occupiedTiles.add(`${Math.floor(transform.x)},${Math.floor(transform.y)}`);
-    }
+    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    const kind = world.getKind(eid);
+    // Main-island rabbits/boars are repositioned into planned herds below.
+    if (kind === "rabbit" || kind === "boar") continue;
+    occupiedTiles.add(`${Math.floor(transform.x)},${Math.floor(transform.y)}`);
   }
+  const playerSpawn = playerSpawnPosition(map, 0);
+
+  const assignHerdGroup = (
+    eids: readonly EntityId[],
+    plans: readonly AnimalHerdPlan[],
+  ): void => {
+    let cursor = 0;
+    for (const plan of plans) {
+      for (const member of plan.members) {
+        const eid = eids[cursor];
+        if (eid === undefined) {
+          throw new Error("spawnIslandLifeWorld: herd plan exceeds available animals");
+        }
+        cursor += 1;
+        const comp = world.getComponent(eid, LifeCreature);
+        if (!comp) continue;
+        world.updateTransform(eid, { x: member.x, y: member.y });
+        world.setComponent(eid, LifeCreature, {
+          ...comp,
+          sex: member.sex,
+          herdId: plan.id,
+        });
+        occupiedTiles.add(`${Math.floor(member.x)},${Math.floor(member.y)}`);
+      }
+    }
+    if (cursor !== eids.length) {
+      throw new Error("spawnIslandLifeWorld: herd plan does not cover all animals");
+    }
+  };
+
+  // Main-island rabbits and boars spawn in compact warrens/sounders spread
+  // around the island instead of uniformly random points.
+  const mainRabbits = world
+    .findByKind("rabbit")
+    .filter((eid) => world.getTransform(eid)?.space === DEFAULT_SPACE)
+    .slice()
+    .sort((a, b) => a - b);
+  const rabbitPlans = planAnimalHerds(map, "rabbit", mainRabbits.length, {
+    seed,
+    excludeTiles: occupiedTiles,
+    minCenterDistanceFrom: playerSpawn,
+    minCenterDistance: 8,
+    salt: 1,
+  });
+  assignHerdGroup(mainRabbits, rabbitPlans);
+  for (const plan of rabbitPlans) existingCenters.push({ x: plan.x, y: plan.y });
+
+  const mainBoars = world
+    .findByKind("boar")
+    .filter((eid) => world.getTransform(eid)?.space === DEFAULT_SPACE)
+    .slice()
+    .sort((a, b) => a - b);
+  const boarPlans = planAnimalHerds(map, "boar", mainBoars.length, {
+    seed,
+    excludeTiles: occupiedTiles,
+    minCenterDistanceFrom: playerSpawn,
+    minCenterDistance: 8,
+    avoidCenters: rabbitPlans.map((plan) => ({ x: plan.x, y: plan.y })),
+    avoidDistance: 5,
+    salt: 2,
+  });
+  assignHerdGroup(mainBoars, boarPlans);
+  for (const plan of boarPlans) existingCenters.push({ x: plan.x, y: plan.y });
 
   const plan = islandLifePlanForMap(seed, map);
   const wolfExclude = new Set(occupiedTiles);
   if (plan !== null) {
     for (const key of islandLifeExclusionTiles(plan)) wolfExclude.add(key);
   }
-  // Spawn a few wolves (persistent LifeCreature, no nightly respawn).
-  const wolfPositions = planWolfSpawns(
-    map,
-    [playerSpawnPosition(map, 0)],
-    ISLAND_LIFE_WOLF_COUNT,
-    hash32(seed, WOLF_SEED_SALT),
-    {
-      minPlayerDistance: Math.max(8, Math.min(map.width, map.height) * 0.12),
-      excludeTiles: wolfExclude,
-    },
-  );
-  for (let i = 0; i < wolfPositions.length; i += 1) {
-    const position = wolfPositions[i]!;
-    const wolfEid = world.createEntity("wolf", {
-      transform: { x: position.x, y: position.y, space: DEFAULT_SPACE },
-      components: [
-        [Health, { current: ENEMY_DEFS.wolf.health, max: ENEMY_DEFS.wolf.health }],
-      ],
-    });
-    const creature = createInitialLifeCreature("wolf", wolfEid, seed);
-    // Guarantee a breeding pair among the founder wolves.
-    creature.sex = i % 2 === 0 ? "m" : "f";
-    world.setComponent(wolfEid, LifeCreature, creature);
-    occupiedTiles.add(`${Math.floor(position.x)},${Math.floor(position.y)}`);
+  const wolfMinDistance = Math.max(8, Math.min(map.width, map.height) * 0.12);
+  const wolfPlans = planAnimalHerds(map, "wolf", ISLAND_LIFE_WOLF_COUNT, {
+    seed,
+    excludeTiles: wolfExclude,
+    minCenterDistanceFrom: playerSpawn,
+    minCenterDistance: wolfMinDistance,
+    avoidCenters: existingCenters,
+    avoidDistance: 8,
+    nearAnchors: existingCenters,
+    nearMaxDistance: 20,
+    salt: 3,
+  });
+  for (const herdPlan of wolfPlans) {
+    for (const member of herdPlan.members) {
+      const wolfEid = world.createEntity("wolf", {
+        transform: { x: member.x, y: member.y, space: DEFAULT_SPACE },
+        components: [
+          [Health, { current: ENEMY_DEFS.wolf.health, max: ENEMY_DEFS.wolf.health }],
+        ],
+      });
+      const creature = createInitialLifeCreature("wolf", wolfEid, seed, herdPlan.id);
+      world.setComponent(wolfEid, LifeCreature, { ...creature, sex: member.sex });
+      occupiedTiles.add(`${Math.floor(member.x)},${Math.floor(member.y)}`);
+    }
   }
 
   // Spawn the islander population on distinct safe interior land tiles.
@@ -2552,6 +2764,48 @@ function validateRestoredLifeStorage(world: World): void {
       throw new Error(`Island life snapshot storehouse ${eid} is missing LifeStorage`);
     }
     validateLifeStorageEntry(eid, world.getComponent(eid, LifeStorage));
+  }
+}
+
+function validateRestoredLifeCreatures(world: World): void {
+  for (const kind of ["rabbit", "boar", "wolf"] as const) {
+    for (const eid of world.findByKind(kind)) {
+      if (!world.hasEntity(eid)) continue;
+      if (!world.hasComponent(eid, LifeCreature)) {
+        throw new Error(`Island life snapshot ${kind} ${eid} is missing LifeCreature`);
+      }
+    }
+  }
+  for (const eid of world.query(LifeCreature)) {
+    if (!world.hasEntity(eid)) continue;
+    const creature: unknown = world.getComponent(eid, LifeCreature);
+    if (!isPlainObject(creature)) {
+      throw new Error(`Island life snapshot LifeCreature ${eid} is not a plain object`);
+    }
+    if (
+      creature.species !== "rabbit" &&
+      creature.species !== "boar" &&
+      creature.species !== "wolf"
+    ) {
+      throw new Error(`Island life snapshot LifeCreature ${eid} has an invalid species`);
+    }
+    for (const key of ["energy", "water"] as const) {
+      const value = creature[key];
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
+        throw new Error(`Island life snapshot LifeCreature ${eid} has an invalid ${key}`);
+      }
+    }
+    if (creature.sex !== "m" && creature.sex !== "f") {
+      throw new Error(`Island life snapshot LifeCreature ${eid} has an invalid sex`);
+    }
+    for (const key of ["ageTicks", "cooldownUntilTick"] as const) {
+      if (!isNonNegativeSafeInteger(creature[key])) {
+        throw new Error(`Island life snapshot LifeCreature ${eid} has an invalid ${key}`);
+      }
+    }
+    if (typeof creature.herdId !== "string" || creature.herdId.length === 0) {
+      throw new Error(`Island life snapshot LifeCreature ${eid} has an invalid herdId`);
+    }
   }
 }
 
@@ -2847,6 +3101,7 @@ export function restoreIslandLifeState(world: World, state: unknown): void {
     );
   }
   validateRestoredLifeStorage(world);
+  validateRestoredLifeCreatures(world);
   validateRestoredLifeAgents(world, settlementIds);
   const tasks = world.getComponent(worldEid, LifeTasks);
   if (!tasks) {
@@ -3600,11 +3855,163 @@ function animalSpeciesLabel(species: LifeSpecies): string {
 }
 
 function cleanupAnimalRuntime(runtime: LifeRuntime, eid: EntityId): void {
+  const animal = runtime.animals.get(eid);
   runtime.animals.delete(eid);
+  if (animal) {
+    const herd = runtime.herds.get(animal.herdId);
+    if (herd) {
+      herd.members.delete(eid);
+      if (herd.members.size === 0) runtime.herds.delete(herd.id);
+    }
+  }
+  for (const herd of runtime.herds.values()) {
+    if (herd.targetEid === eid) {
+      herd.targetEid = null;
+      herd.targetUntilTick = 0;
+    }
+  }
   runtime.preyReservations.delete(eid);
   for (const other of runtime.animals.values()) {
     if (other.targetEid === eid) other.targetEid = null;
   }
+}
+
+function safePointNear(
+  map: IslandMap,
+  x: number,
+  y: number,
+  maxRadiusTiles: number,
+): Vec2 {
+  if (
+    isPositionWalkable(map, x, y, PLAYER_RADIUS) &&
+    isPositionSafeFromTide(map, x, y, PLAYER_RADIUS)
+  ) {
+    return { x, y };
+  }
+  const baseTx = Math.floor(x);
+  const baseTy = Math.floor(y);
+  for (let r = 1; r <= maxRadiusTiles; r += 1) {
+    for (let dy = -r; dy <= r; dy += 1) {
+      for (let dx = -r; dx <= r; dx += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const tx = baseTx + dx;
+        const ty = baseTy + dy;
+        if (tx < 1 || ty < 1 || tx >= map.width - 1 || ty >= map.height - 1) continue;
+        const px = tx + 0.5;
+        const py = ty + 0.5;
+        if (!isPositionWalkable(map, px, py, PLAYER_RADIUS)) continue;
+        if (!isPositionSafeFromTide(map, px, py, PLAYER_RADIUS)) continue;
+        return { x: px, y: py };
+      }
+    }
+  }
+  return { x, y };
+}
+
+function herdRoamTarget(
+  world: World,
+  runtime: LifeRuntime,
+  herd: LifeHerdRuntime,
+  tick: number,
+): Vec2 {
+  const species = herd.species;
+  const herdHash = hashString(herd.id);
+  if (species === "wolf") {
+    const baseAngle = (hash32(herdHash, tick, 0x7a11) / 4294967296) * Math.PI * 2;
+    const territory = ANIMAL_HERD_TERRITORY_RADIUS.wolf;
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      const angle = baseAngle + attempt * 0.71;
+      const radius =
+        3 + (hash32(herdHash, tick, attempt, 0x7a12) / 4294967296) * (territory - 4);
+      const px = herd.homeX + Math.cos(angle) * radius;
+      const py = herd.homeY + Math.sin(angle) * radius;
+      if (!isPositionWalkable(runtime.map, px, py, PLAYER_RADIUS)) continue;
+      if (!isPositionSafeFromTide(runtime.map, px, py, PLAYER_RADIUS)) continue;
+      return { x: px, y: py };
+    }
+    return { x: herd.homeX, y: herd.homeY };
+  }
+  const ecology = getLifeEcology(world, runtime);
+  if (!ecology) return { x: herd.homeX, y: herd.homeY };
+  const territory = ANIMAL_HERD_TERRITORY_RADIUS[species];
+  const scale = LIFE_ECOLOGY_SIZE / runtime.map.width;
+  const minCx = clamp(
+    Math.floor((herd.homeX - territory) * scale),
+    0,
+    LIFE_ECOLOGY_SIZE - 1,
+  );
+  const maxCx = clamp(
+    Math.floor((herd.homeX + territory) * scale),
+    0,
+    LIFE_ECOLOGY_SIZE - 1,
+  );
+  const minCy = clamp(
+    Math.floor((herd.homeY - territory) * scale),
+    0,
+    LIFE_ECOLOGY_SIZE - 1,
+  );
+  const maxCy = clamp(
+    Math.floor((herd.homeY + territory) * scale),
+    0,
+    LIFE_ECOLOGY_SIZE - 1,
+  );
+  let bestCell = -1;
+  let bestScore = -Infinity;
+  for (let cy = minCy; cy <= maxCy; cy += 1) {
+    for (let cx = minCx; cx <= maxCx; cx += 1) {
+      const cell = cellIndexForCell(cx, cy);
+      if ((runtime.cellData.waterFrac[cell] ?? 0) > 0) continue;
+      const center = lifeCellCenterPosition(runtime.map, cell);
+      const dist = Math.hypot(center.x - herd.homeX, center.y - herd.homeY);
+      if (dist > territory) continue;
+      const grass = ecology.grass[cell] ?? 0;
+      const jitter = (hash32(herdHash, tick, cell, 0x7a13) / 4294967296) * 0.6;
+      const score = grass - dist * 0.6 + jitter;
+      if (
+        score > bestScore + 1e-9 ||
+        (Math.abs(score - bestScore) <= 1e-9 && (bestCell < 0 || cell < bestCell))
+      ) {
+        bestScore = score;
+        bestCell = cell;
+      }
+    }
+  }
+  if (bestCell < 0) return { x: herd.homeX, y: herd.homeY };
+  const center = lifeCellCenterPosition(runtime.map, bestCell);
+  return safePointNear(runtime.map, center.x, center.y, 2);
+}
+
+function refreshHerdRoam(
+  world: World,
+  runtime: LifeRuntime,
+  herd: LifeHerdRuntime,
+  tick: number,
+): void {
+  const target = herdRoamTarget(world, runtime, herd, tick);
+  herd.roamX = round2(target.x);
+  herd.roamY = round2(target.y);
+  herd.lastRoamTick = tick;
+  const species = herd.species;
+  herd.nextRoamTick =
+    tick +
+    ANIMAL_HERD_ROAM_MIN_TICKS[species] +
+    (hash32(hashString(herd.id), tick, 0x7a15) % ANIMAL_HERD_ROAM_VARIANCE[species]);
+}
+
+function shouldRefreshHerdRoam(
+  world: World,
+  runtime: LifeRuntime,
+  herd: LifeHerdRuntime,
+  tick: number,
+): boolean {
+  if (herd.members.size === 0) return false;
+  if (tick >= herd.nextRoamTick) return true;
+  if (herd.species === "wolf") return false;
+  if (tick - herd.lastRoamTick < 26) return false;
+  const ecology = getLifeEcology(world, runtime);
+  if (!ecology) return false;
+  const cell = lifeCellIndexForPosition(runtime.map, herd.roamX, herd.roamY);
+  return (ecology.grass[cell] ?? 0) < 5;
 }
 
 function killWildAnimal(
@@ -3670,9 +4077,12 @@ function findAnimalMate(
   y: number,
   sex: "m" | "f",
   tick: number,
+  herdId: string,
 ): { eid: EntityId; x: number; y: number } | null {
   let best: { eid: EntityId; x: number; y: number } | null = null;
   let bestDist = Infinity;
+  let fallback: { eid: EntityId; x: number; y: number } | null = null;
+  let fallbackDist = Infinity;
   for (const other of runtime.animals.values()) {
     if (other.eid === eid || other.species !== species) continue;
     if (!world.hasEntity(other.eid)) continue;
@@ -3685,15 +4095,24 @@ function findAnimalMate(
     if (!transform || transform.space !== DEFAULT_SPACE) continue;
     const dist = Math.hypot(transform.x - x, transform.y - y);
     if (dist > ANIMAL_MATE_RADIUS[species]) continue;
-    if (
-      dist < bestDist ||
-      (dist === bestDist && (best === null || other.eid < best.eid))
+    const sameHerd = herdId.length > 0 && other.herdId === herdId;
+    if (sameHerd) {
+      if (
+        dist < bestDist ||
+        (dist === bestDist && (best === null || other.eid < best.eid))
+      ) {
+        best = { eid: other.eid, x: transform.x, y: transform.y };
+        bestDist = dist;
+      }
+    } else if (
+      dist < fallbackDist ||
+      (dist === fallbackDist && (fallback === null || other.eid < fallback.eid))
     ) {
-      best = { eid: other.eid, x: transform.x, y: transform.y };
-      bestDist = dist;
+      fallback = { eid: other.eid, x: transform.x, y: transform.y };
+      fallbackDist = dist;
     }
   }
-  return best;
+  return best ?? fallback;
 }
 
 function findAnimalBirthPosition(
@@ -3712,6 +4131,27 @@ function findAnimalBirthPosition(
     return { x: px, y: py };
   }
   return null;
+}
+
+function animalLocalGrassMax(
+  runtime: LifeRuntime,
+  ecology: LifeEcologyComponent,
+  x: number,
+  y: number,
+): number {
+  const { cx, cy } = lifeCellCoordForPosition(runtime.map, x, y);
+  let best = 0;
+  for (let dy = -2; dy <= 2; dy += 1) {
+    for (let dx = -2; dx <= 2; dx += 1) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= LIFE_ECOLOGY_SIZE || ny >= LIFE_ECOLOGY_SIZE) continue;
+      const cell = cellIndexForCell(nx, ny);
+      const value = ecology.grass[cell] ?? 0;
+      if (value > best) best = value;
+    }
+  }
+  return best;
 }
 
 /**
@@ -3738,6 +4178,10 @@ function tryAnimalBirth(
   if (energy < 60 || water < 42) return cooldownUntilTick;
   if (tick < cooldownUntilTick) return cooldownUntilTick;
   if (!worldHasSpace(runtime, species)) return cooldownUntilTick;
+  const ownHerd = runtime.herds.get(state.herdId);
+  if (ownHerd && ownHerd.members.size >= ANIMAL_HERD_MAX_SIZE[species]) {
+    return cooldownUntilTick;
+  }
   if (species === "wolf") {
     const prey = findNearestPreyForWolf(runtime, ctx.world, eid, x, y, 28);
     if (!prey) return cooldownUntilTick;
@@ -3745,8 +4189,7 @@ function tryAnimalBirth(
     const ecology = getLifeEcology(ctx.world, runtime);
     let localGrass = 100;
     if (ecology) {
-      const cell = lifeCellIndexForPosition(runtime.map, x, y);
-      localGrass = ecology.grass[cell] ?? 0;
+      localGrass = animalLocalGrassMax(runtime, ecology, x, y);
     }
     if (localGrass < 15) return cooldownUntilTick;
     // Density/food-limited fertility near the safety cap: as the local
@@ -3762,7 +4205,17 @@ function tryAnimalBirth(
       if (fertilityRoll > fertility) return cooldownUntilTick;
     }
   }
-  const mate = findAnimalMate(runtime, ctx.world, species, eid, x, y, creature.sex, tick);
+  const mate = findAnimalMate(
+    runtime,
+    ctx.world,
+    species,
+    eid,
+    x,
+    y,
+    creature.sex,
+    tick,
+    creature.herdId,
+  );
   if (!mate) return cooldownUntilTick;
   const spot = findAnimalBirthPosition(runtime.map, x, y, hash32(eid, tick, 0xab02));
   if (!spot) return cooldownUntilTick;
@@ -3774,6 +4227,7 @@ function tryAnimalBirth(
   const parentWater = (water + (mateState?.water ?? water)) / 2;
   const childEnergy = round1(clamp(parentEnergy * 0.6 + roll * 15, 35, 90));
   const childWater = round1(clamp(parentWater * 0.7 + roll2 * 20, 40, 100));
+  const herdId = state.herdId;
   const childEid = ctx.world.createEntity(species, {
     transform: { x: spot.x, y: spot.y, space: DEFAULT_SPACE },
     components: [
@@ -3787,15 +4241,39 @@ function tryAnimalBirth(
           sex: (hash32(eid, tick, 0xab05) & 1) === 0 ? "m" : "f",
           ageTicks: 0,
           cooldownUntilTick: tick + ANIMAL_REPRO_COOLDOWN_TICKS[species],
+          herdId,
         },
       ],
     ],
   });
+  let herd = runtime.herds.get(herdId);
+  if (!herd) {
+    herd = {
+      id: herdId,
+      species,
+      homeX: state.homeX,
+      homeY: state.homeY,
+      roamX: state.homeX,
+      roamY: state.homeY,
+      nextRoamTick: tick + 60,
+      lastRoamTick: tick,
+      members: new Set<EntityId>(),
+      alertX: 0,
+      alertY: 0,
+      alertUntilTick: 0,
+      targetEid: null,
+      targetUntilTick: 0,
+      huntReadyTick: 0,
+    };
+    runtime.herds.set(herd.id, herd);
+  }
+  herd.members.add(childEid);
   runtime.animals.set(childEid, {
     eid: childEid,
     species,
-    homeX: spot.x,
-    homeY: spot.y,
+    herdId: herd.id,
+    homeX: herd.homeX,
+    homeY: herd.homeY,
     targetEid: null,
     attackReadyTick: 0,
     nextReproTick: tick + 120 + (hash32(childEid, tick, 0xab06) % 160),
@@ -3847,29 +4325,69 @@ function animalWanderStep(
   tick: number,
   dtSec: number,
   walls: readonly WallCollider[],
+  herd: LifeHerdRuntime | null = null,
+  herdCenter: Vec2 | null = null,
 ): void {
-  if (tick >= state.nextWanderTick) {
-    const angle = (hash32(eid, tick, 0x7711) / 4294967296) * Math.PI * 2;
-    state.wanderX = Math.cos(angle);
-    state.wanderY = Math.sin(angle);
-    state.nextWanderTick = tick + 50 + (hash32(eid, tick, 0x7712) % 80);
-  }
-  let wx = state.wanderX;
-  let wy = state.wanderY;
-  if (!Number.isFinite(wx) || !Number.isFinite(wy) || (wx === 0 && wy === 0)) {
-    const angle = (hash32(eid, tick, 0x7713) / 4294967296) * Math.PI * 2;
-    wx = Math.cos(angle);
-    wy = Math.sin(angle);
-    state.wanderX = wx;
-    state.wanderY = wy;
-  }
-  const radius = ANIMAL_WANDER_RADIUS[species];
-  const homeDist = Math.hypot(x - state.homeX, y - state.homeY);
-  let targetX = state.homeX + wx * radius * 0.7;
-  let targetY = state.homeY + wy * radius * 0.7;
-  if (homeDist > radius) {
-    targetX = state.homeX;
-    targetY = state.homeY;
+  const map = runtime.map;
+  let targetX: number;
+  let targetY: number;
+  if (herd !== null) {
+    const territory = ANIMAL_HERD_TERRITORY_RADIUS[species];
+    const homeDist = Math.hypot(x - herd.homeX, y - herd.homeY);
+    if (homeDist > territory) {
+      targetX = herd.homeX;
+      targetY = herd.homeY;
+    } else {
+      const slotAngle = (hash32(eid, 0x5a17) / 4294967296) * Math.PI * 2;
+      const slotRadius =
+        0.5 + (hash32(eid, 0x5a18) / 4294967296) * ANIMAL_HERD_SPREAD[species];
+      targetX = herd.roamX + Math.cos(slotAngle) * slotRadius;
+      targetY = herd.roamY + Math.sin(slotAngle) * slotRadius;
+      if (
+        !isPositionWalkable(map, targetX, targetY, PLAYER_RADIUS) ||
+        !isPositionSafeFromTide(map, targetX, targetY, PLAYER_RADIUS)
+      ) {
+        targetX = herd.roamX;
+        targetY = herd.roamY;
+      }
+      if (!isPositionWalkable(map, targetX, targetY, PLAYER_RADIUS)) {
+        targetX = herd.homeX;
+        targetY = herd.homeY;
+      }
+      const center = herdCenter ?? { x: herd.roamX, y: herd.roamY };
+      if (Math.hypot(x - center.x, y - center.y) > ANIMAL_HERD_COHESION_RADIUS[species]) {
+        targetX = center.x;
+        targetY = center.y;
+        if (!isPositionWalkable(map, targetX, targetY, PLAYER_RADIUS)) {
+          targetX = herd.homeX;
+          targetY = herd.homeY;
+        }
+      }
+    }
+  } else {
+    if (tick >= state.nextWanderTick) {
+      const angle = (hash32(eid, tick, 0x7711) / 4294967296) * Math.PI * 2;
+      state.wanderX = Math.cos(angle);
+      state.wanderY = Math.sin(angle);
+      state.nextWanderTick = tick + 50 + (hash32(eid, tick, 0x7712) % 80);
+    }
+    let wx = state.wanderX;
+    let wy = state.wanderY;
+    if (!Number.isFinite(wx) || !Number.isFinite(wy) || (wx === 0 && wy === 0)) {
+      const angle = (hash32(eid, tick, 0x7713) / 4294967296) * Math.PI * 2;
+      wx = Math.cos(angle);
+      wy = Math.sin(angle);
+      state.wanderX = wx;
+      state.wanderY = wy;
+    }
+    const radius = ANIMAL_WANDER_RADIUS[species];
+    const homeDist = Math.hypot(x - state.homeX, y - state.homeY);
+    targetX = state.homeX + wx * radius * 0.7;
+    targetY = state.homeY + wy * radius * 0.7;
+    if (homeDist > radius) {
+      targetX = state.homeX;
+      targetY = state.homeY;
+    }
   }
   state.behavior = "wander";
   moveTowardPoint(
@@ -3895,6 +4413,34 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
   const map = runtime.map;
   const dtSec = ctx.dtMs / 1000;
   const walls = defaultSpaceWalls(world);
+
+  // Per-tick herd frame: centroid of living members and shared roam/forage
+  // target refresh (herbivores relocate when the current patch is depleted).
+  const herdCenters = new Map<string, Vec2>();
+  for (const herd of runtime.herds.values()) {
+    if (herd.members.size === 0) continue;
+    let sx = 0;
+    let sy = 0;
+    let count = 0;
+    for (const memberEid of herd.members) {
+      const memberTransform = world.getTransform(memberEid);
+      if (!memberTransform || memberTransform.space !== DEFAULT_SPACE) continue;
+      sx += memberTransform.x;
+      sy += memberTransform.y;
+      count += 1;
+    }
+    if (count > 0) {
+      herdCenters.set(herd.id, { x: sx / count, y: sy / count });
+    }
+    if (herd.targetEid !== null && tick > herd.targetUntilTick) {
+      herd.targetEid = null;
+      herd.targetUntilTick = 0;
+    }
+    if (shouldRefreshHerdRoam(world, runtime, herd, tick)) {
+      refreshHerdRoam(world, runtime, herd, tick);
+    }
+  }
+
   const eids = [...runtime.animals.keys()];
   for (const eid of eids) {
     if (!world.hasEntity(eid)) {
@@ -3910,6 +4456,12 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
     const species = creature.species;
     const state = runtime.animals.get(eid);
     if (!state) continue;
+    const herdId = state.herdId;
+    const herd = runtime.herds.get(herdId) ?? null;
+    const herdCenter =
+      herd !== null
+        ? (herdCenters.get(herd.id) ?? { x: herd.homeX, y: herd.homeY })
+        : null;
     let health = world.getComponent(eid, Health);
     if (!health) {
       health = { current: ENEMY_DEFS[species].health, max: ENEMY_DEFS[species].health };
@@ -3964,11 +4516,67 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
           state.targetEid = null;
           targetState = undefined;
         }
-        if (energy < 68 && !targetState && water >= 20) {
-          const prey = findNearestPreyForWolf(runtime, world, eid, x, y, 24);
-          if (prey) {
-            targetState = prey;
-            state.targetEid = prey.eid;
+        // Pack hunting: pack members converge on the shared quarry selected
+        // by any hungry member; the pack target expires if stale or dead.
+        let packTarget: LifeAnimalRuntime | undefined;
+        if (herd !== null && herd.targetEid !== null) {
+          const candidate = runtime.animals.get(herd.targetEid);
+          if (
+            candidate &&
+            candidate.eid !== eid &&
+            candidate.species !== "wolf" &&
+            world.hasEntity(candidate.eid) &&
+            (world.getComponent(candidate.eid, Health)?.current ?? 0) > 0
+          ) {
+            packTarget = candidate;
+          } else {
+            herd.targetEid = null;
+            herd.targetUntilTick = 0;
+          }
+        }
+        const herdHuntReady = herd === null || tick >= herd.huntReadyTick;
+        if (!targetState && water >= 20 && herdHuntReady) {
+          let nearestPrey: LifeAnimalRuntime | null = null;
+          if (energy < 68) {
+            nearestPrey = findNearestPreyForWolf(runtime, world, eid, x, y, 24);
+            // No local prey: follow the hunger drive island-wide so a pack
+            // whose territory drifts from prey herds does not starve.
+            if (!nearestPrey) {
+              nearestPrey = findNearestPreyForWolf(
+                runtime,
+                world,
+                eid,
+                x,
+                y,
+                Number.POSITIVE_INFINITY,
+              );
+            }
+          }
+          if (nearestPrey !== null) {
+            let usePackTarget = false;
+            if (packTarget) {
+              const packTransform = world.getTransform(packTarget.eid);
+              const nearestTransform = world.getTransform(nearestPrey.eid);
+              if (packTransform && nearestTransform) {
+                const packDist = Math.hypot(packTransform.x - x, packTransform.y - y);
+                const nearestDist = Math.hypot(nearestTransform.x - x, nearestTransform.y - y);
+                usePackTarget = packDist <= nearestDist + 4;
+              }
+            }
+            if (usePackTarget && packTarget) {
+              targetState = packTarget;
+              state.targetEid = packTarget.eid;
+            } else {
+              targetState = nearestPrey;
+              state.targetEid = nearestPrey.eid;
+              if (herd !== null && herd.targetEid === null) {
+                herd.targetEid = nearestPrey.eid;
+                herd.targetUntilTick = tick + 700;
+              }
+            }
+          } else if (packTarget) {
+            targetState = packTarget;
+            state.targetEid = packTarget.eid;
           }
         }
         if (targetState) {
@@ -3992,6 +4600,25 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
                   const preySpecies = targetState.species;
                   if (world.hasEntity(targetState.eid)) world.destroyEntity(targetState.eid);
                   cleanupAnimalRuntime(runtime, targetState.eid);
+                  if (herd !== null) {
+                    if (herd.targetEid === targetState.eid) {
+                      herd.targetEid = null;
+                      herd.targetUntilTick = 0;
+                    }
+                    herd.huntReadyTick = tick + 520;
+                    // Pack feeding: nearby packmates share the kill so one
+                    // successful hunt feeds the group and limits overhunting.
+                    for (const memberEid of herd.members) {
+                      if (memberEid === eid) continue;
+                      if (!world.hasEntity(memberEid)) continue;
+                      const memberComp = world.getComponent(memberEid, LifeCreature);
+                      if (!memberComp) continue;
+                      world.setComponent(memberEid, LifeCreature, {
+                        ...memberComp,
+                        energy: round1(clamp(memberComp.energy + 20, 0, 100)),
+                      });
+                    }
+                  }
                   runtime.stats.animalDeaths[preySpecies] =
                     (runtime.stats.animalDeaths[preySpecies] ?? 0) + 1;
                   runtime.stats.animalPredation += 1;
@@ -4060,7 +4687,20 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
             }
           }
         } else {
-          animalWanderStep(world, runtime, state, eid, x, y, species, tick, dtAI, walls);
+          animalWanderStep(
+            world,
+            runtime,
+            state,
+            eid,
+            x,
+            y,
+            species,
+            tick,
+            dtAI,
+            walls,
+            herd,
+            herdCenter,
+          );
           const movedTransform = world.getTransform(eid);
           if (movedTransform) {
             x = movedTransform.x;
@@ -4068,40 +4708,55 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
           }
         }
       } else if (species === "rabbit" || species === "boar") {
-        let threat: { x: number; y: number } | null = null;
+        let detectedThreat: { x: number; y: number } | null = null;
         let threatDist = Infinity;
-        if (species === "rabbit") {
-          for (const other of runtime.animals.values()) {
-            if (other.species !== "wolf" || other.eid === eid) continue;
-            const otherTransform = world.getTransform(other.eid);
-            if (!otherTransform) continue;
-            const dist = Math.hypot(otherTransform.x - x, otherTransform.y - y);
-            if (dist <= 6 && dist < threatDist) {
-              threat = { x: otherTransform.x, y: otherTransform.y };
-              threatDist = dist;
-            }
+        const wolfRadius = ANIMAL_THREAT_WOLF_RADIUS[species];
+        for (const other of runtime.animals.values()) {
+          if (other.species !== "wolf" || other.eid === eid) continue;
+          const otherTransform = world.getTransform(other.eid);
+          if (!otherTransform) continue;
+          const dist = Math.hypot(otherTransform.x - x, otherTransform.y - y);
+          if (dist <= wolfRadius && dist < threatDist) {
+            detectedThreat = { x: otherTransform.x, y: otherTransform.y };
+            threatDist = dist;
           }
-          for (const npc of runtime.npcs) {
-            if (npc.dead) continue;
-            const agentComp = world.getComponent(npc.eid, LifeAgent);
-            if (!agentComp || agentComp.action !== "hunting") continue;
-            const npcTransform = world.getTransform(npc.eid);
-            if (!npcTransform) continue;
-            const dist = Math.hypot(npcTransform.x - x, npcTransform.y - y);
-            if (dist <= 5.5 && dist < threatDist) {
-              threat = { x: npcTransform.x, y: npcTransform.y };
-              threatDist = dist;
-            }
+        }
+        const hunterRadius = ANIMAL_THREAT_HUNTER_RADIUS[species];
+        for (const npc of runtime.npcs) {
+          if (npc.dead) continue;
+          const agentComp = world.getComponent(npc.eid, LifeAgent);
+          if (!agentComp || agentComp.action !== "hunting") continue;
+          const npcTransform = world.getTransform(npc.eid);
+          if (!npcTransform) continue;
+          const dist = Math.hypot(npcTransform.x - x, npcTransform.y - y);
+          if (dist <= hunterRadius && dist < threatDist) {
+            detectedThreat = { x: npcTransform.x, y: npcTransform.y };
+            threatDist = dist;
+          }
+        }
+        let threat: { x: number; y: number } | null = detectedThreat;
+        // Herd alarm: one member spotting danger makes the group bolt together.
+        // Reacting to an existing alarm never refreshes it (prevents panic loops).
+        if (herd !== null && herd.alertUntilTick >= tick) {
+          const alertDist = Math.hypot(x - herd.alertX, y - herd.alertY);
+          if (alertDist <= ANIMAL_HERD_ALERT_RADIUS[species] && alertDist < threatDist) {
+            threat = { x: herd.alertX, y: herd.alertY };
+            threatDist = alertDist;
           }
         }
         if (threat !== null) {
+          if (herd !== null && detectedThreat !== null) {
+            herd.alertX = detectedThreat.x;
+            herd.alertY = detectedThreat.y;
+            herd.alertUntilTick = Math.max(herd.alertUntilTick, tick + 70);
+          }
           state.behavior = "flee";
           const dx = x - threat.x;
           const dy = y - threat.y;
           const len = Math.hypot(dx, dy);
           const ux = len > 0 ? dx / len : 1;
           const uy = len > 0 ? dy / len : 0;
-          const step = ANIMAL_SPEED.rabbit * dtAI;
+          const step = ANIMAL_SPEED[species] * dtAI;
           const moved = moveWithEntityCollision(
             world,
             eid,
@@ -4147,6 +4802,32 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
               y = movedTransform.y;
             }
           }
+        } else if (
+          herd !== null &&
+          herdCenter !== null &&
+          Math.hypot(x - herdCenter.x, y - herdCenter.y) >
+            ANIMAL_HERD_COHESION_RADIUS[species]
+        ) {
+          // Stragglers regroup with the herd instead of grazing alone far away.
+          animalWanderStep(
+            world,
+            runtime,
+            state,
+            eid,
+            x,
+            y,
+            species,
+            tick,
+            dtAI,
+            walls,
+            herd,
+            herdCenter,
+          );
+          const movedTransform = world.getTransform(eid);
+          if (movedTransform) {
+            x = movedTransform.x;
+            y = movedTransform.y;
+          }
         } else if (energy < 92) {
           const ecology = getLifeEcology(world, runtime);
           const cell = lifeCellIndexForPosition(map, x, y);
@@ -4165,7 +4846,20 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
               state.behavior = "graze";
             }
           } else {
-            animalWanderStep(world, runtime, state, eid, x, y, species, tick, dtAI, walls);
+            animalWanderStep(
+              world,
+              runtime,
+              state,
+              eid,
+              x,
+              y,
+              species,
+              tick,
+              dtAI,
+              walls,
+              herd,
+              herdCenter,
+            );
             const movedTransform = world.getTransform(eid);
             if (movedTransform) {
               x = movedTransform.x;
@@ -4173,7 +4867,20 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
             }
           }
         } else {
-          animalWanderStep(world, runtime, state, eid, x, y, species, tick, dtAI, walls);
+          animalWanderStep(
+            world,
+            runtime,
+            state,
+            eid,
+            x,
+            y,
+            species,
+            tick,
+            dtAI,
+            walls,
+            herd,
+            herdCenter,
+          );
           const movedTransform = world.getTransform(eid);
           if (movedTransform) {
             x = movedTransform.x;
@@ -4188,7 +4895,7 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
           state,
           eid,
           species,
-          { ...creature, energy, water, ageTicks, cooldownUntilTick },
+          { ...creature, energy, water, ageTicks, cooldownUntilTick, herdId },
           x,
           y,
           energy,
@@ -4207,6 +4914,7 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
       sex: creature.sex,
       ageTicks,
       cooldownUntilTick,
+      herdId,
     });
   }
   persistLifeStats(world, runtime);
@@ -8435,6 +9143,21 @@ function handleHunt(
 ): ActionStatus {
   const world = ctx.world;
   if (countItem(getInventory(world, state.eid), "spear") <= 0) return "failed";
+  // Do not let a long chase override life-threatening needs: break off the
+  // hunt and let the planner eat/warm/rest instead of collapsing in the field.
+  if (
+    agent.hunger < 32 ||
+    agent.thirst < 32 ||
+    agent.warmth < 35 ||
+    agent.energy < 22 ||
+    agent.health < 40
+  ) {
+    if (state.targetEid !== null) {
+      runtime.preyReservations.delete(state.targetEid);
+      state.targetEid = null;
+    }
+    return "failed";
+  }
   let transform = world.getTransform(state.eid);
   if (!transform) return "failed";
   let preyState =
@@ -10602,6 +11325,17 @@ export interface IslandLifeStats {
   };
   animals: {
     counts: Record<LifeSpecies, number>;
+    herds: {
+      count: number;
+      bySpecies: Record<LifeSpecies, number>;
+      list: Array<{
+        id: string;
+        species: LifeSpecies;
+        members: number;
+        x: number;
+        y: number;
+      }>;
+    };
     births: Record<LifeSpecies, number>;
     deaths: Record<LifeSpecies, number>;
     predation: number;
@@ -10734,12 +11468,48 @@ export function getIslandLifeStats(world: World): IslandLifeStats {
   }
 
   const animalCounts: Record<LifeSpecies, number> = { rabbit: 0, boar: 0, wolf: 0 };
+  const herdAccumulator = new Map<
+    string,
+    { id: string; species: LifeSpecies; members: number; sumX: number; sumY: number }
+  >();
   for (const eid of world.query(LifeCreature)) {
     if (world.getTransform(eid)?.space !== DEFAULT_SPACE) continue;
     if (!world.hasEntity(eid)) continue;
     const creature = world.getComponent(eid, LifeCreature);
-    if (creature) animalCounts[creature.species] += 1;
+    if (!creature) continue;
+    animalCounts[creature.species] += 1;
+    const herdId =
+      typeof creature.herdId === "string" && creature.herdId.length > 0
+        ? creature.herdId
+        : `${creature.species}-solo-${eid}`;
+    const key = `${creature.species}:${herdId}`;
+    const transform = world.getTransform(eid);
+    let entry = herdAccumulator.get(key);
+    if (!entry) {
+      entry = { id: herdId, species: creature.species, members: 0, sumX: 0, sumY: 0 };
+      herdAccumulator.set(key, entry);
+    }
+    entry.members += 1;
+    if (transform) {
+      entry.sumX += transform.x;
+      entry.sumY += transform.y;
+    }
   }
+  const animalHerdsList = [...herdAccumulator.values()]
+    .map((entry) => ({
+      id: entry.id,
+      species: entry.species,
+      members: entry.members,
+      x: round2(entry.sumX / entry.members),
+      y: round2(entry.sumY / entry.members),
+    }))
+    .sort((a, b) => (a.species < b.species ? -1 : a.species > b.species ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const animalHerds = {
+    count: animalHerdsList.length,
+    bySpecies: { rabbit: 0, boar: 0, wolf: 0 } as Record<LifeSpecies, number>,
+    list: animalHerdsList,
+  };
+  for (const entry of animalHerdsList) animalHerds.bySpecies[entry.species] += 1;
 
   let grassTotal = 0;
   let grassCells = 0;
@@ -10949,6 +11719,7 @@ export function getIslandLifeStats(world: World): IslandLifeStats {
     },
     animals: {
       counts: animalCounts,
+      herds: animalHerds,
       births: { ...stats.animalBirths },
       deaths: { ...stats.animalDeaths },
       predation: stats.animalPredation,

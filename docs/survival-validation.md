@@ -141,8 +141,13 @@ exclusive):
   timer respawns. Cumulative counters persisted in `LifeEcology.stats` survive
   snapshot restore/offline (now incl. storage/crop/facility/task counters). Initial
   main-island rabbits/boars (area-scaled) get `LifeCreature` plus 4 founder
-  wolves (guaranteed 2m/2f); `lifeAnimalSystem` drives grazing, drinking,
-  fleeing, wolf hunting/predation, deterministic reproduction (caps 110/55/8
+  wolves (guaranteed 2m/2f); main-island animals spawn in compact persistent
+  herds via `life-herds.ts` (`planAnimalHerds`; default 7 rabbit warrens/5 boar
+  sounders/1 wolf pack, both sexes, `LifeCreature.herdId`); `lifeAnimalSystem`
+  drives herd cohesion/territory/shared forage roaming, herd alarm/fleeing,
+  pack hunting with kill sharing and 520-tick pack hunt cooldown, grazing,
+  drinking, wolf hunting/predation, deterministic reproduction (herd cap
+  26/18/8; caps 110/55/8
   remain safety rails; above 60% of the cap rabbit/boar births require rising
   local grass toward ~87 and pass a deterministic fertility roll down to 0.08,
   so populations stay density/food-limited below the caps; maturity 220/380/
@@ -406,24 +411,24 @@ exclusive):
   corpse on death, legacy player fish not consuming `LifeEcology.fish`, restore
   continuation caveat, 2-day zero deaths not immortality, 2/5/10/20-day default
   probes 50/50 survivors with 0 NPC deaths and transitions founded/merged/
-  advanced/regressed/dissolved 4/0/6/0/0, 4/0/9/1/0, 4/0/11/2/0, 4/0/14/5/0;
-  stage distributions 2d 2 camp + 2 village, 5d 1 camp + 2 village + 1 town,
-  10d 3 village + 1 town, 20d 1 camp + 1 village + 2 town (4 settlements at
-  every probe, 50 members/0 unaffiliated); day-20 all settlements are
-  non-survival with storehouse/workshop/crops ≥1 (settlement-1 camp,
-  settlement-2/3 towns, settlement-4 village); rabbits 104 / boars 31/52/53/52
-  food-limited below safety caps 110/55, wolves 4/4/2/0 (founders hunted out by
-  day 20); resources recover via planned quarry substrate/seed bank (recovered
-  berry_bush 107/313/593/1154, tree 184/316/387/568, stone 0/73/153/167);
-  storage totals 0/25/12/8 (food 0/0/1/3), deposits 0/27/77/191, withdrawals
-  0/32/77/100, eat_from_storage 0/10/51/170; crops live 3/11/12/14 (ready
-  1/5/8/11, cumulative plant 3/11/12/14, harvest 1/29/64/151); leisure
-  0/50/287/834; refuels 0/53/134/316; task counts created/completed/expired/
-  active 13/6/0/7, 28/17/10/1, 47/28/18/1, 83/56/26/1 (20d completedByKind
-  build_storehouse 4/build_workshop 3/stockpile_food 23/harvest_crops 21/
-  craft_tool 5); facility thresholds plus workshop/farm preference tuning
-  produce all three settled stages by day 5; stage thresholds are slice
-  tuning, not full town content) are in
+  advanced/regressed/dissolved 4/0/8/0/0, 4/0/11/2/0, 4/0/13/4/0, 4/0/16/6/0;
+  stage distributions 2d 4 village, 5d 3 village+1 town, 10d 1 camp+1
+  village+2 town, 20d 2 village+2 town (4 settlements at every probe, 50/0
+  members/unaffiliated at 2/5/10d and 48/2 at 20d); day-20 all settlements are
+  non-survival with storehouse/workshop/2–4 crops; animal herds persist
+  (rabbits 109/105/84/102, boars 35/52/46/18, wolves 8 throughout; herd counts
+  12/11/9/6; births 86/28/4,128/64/4,228/117/4,451/181/12; predation
+  3/8/14/29; hunts 31/91/206/405); resources recover via planned quarry
+  substrate/seed bank (recovered berry_bush 109/310/605/1195, tree
+  191/330/397/556, stone 0/73/157/176); storage totals 4/13/16/13, deposits
+  1/16/74/164, withdrawals 0/24/46/65, eat_from_storage 0/0/62/166; crops live
+  6/13/13/14 (ready 3/13/10/4, cumulative plant 6/13/13/14, harvest
+  2/20/51/122); leisure 0/16/293/796; refuels 0/47/143/301; task counts
+  created/completed/expired/active 18/8/0/10, 33/13/15/5, 49/29/19/1,
+  86/61/23/2 (20d completedByKind build_storehouse 4/build_workshop 4/
+  stockpile_food 24/harvest_crops 22/craft_tool 7); facility thresholds plus
+  workshop/farm preference tuning produce all three settled stages by day 5;
+  stage thresholds are slice tuning, not full town content) are in
   [`docs/island-life.md`](island-life.md).
 - Guards replacing legacy survival logic when island-life is enabled:
   `clockSystem` still runs clock/season/weather/tide but skips the daily legacy
@@ -467,7 +472,10 @@ exclusive):
   targetStage/maintain, unique requirement keys + finite nonnegative
   current/target + boolean met + totalCount/metCount + updatedTick; assignee
   existence not required on restore and saved tasks/goals kept until next
-  30-tick cadence; stale cooldown entries pruned each cadence), then reconciles restored
+  30-tick cadence; stale cooldown entries pruned each cadence), every
+  `LifeCreature` (required on every rabbit/boar/wolf: plain object, species
+  enum, energy/water 0..100, sex m/f, non-negative safe integer
+  ageTicks/cooldownUntilTick, non-empty `herdId` string), then reconciles restored
   world-derived settlement aggregates (campfires/lit/shelters/
   shelterCapacity/storehouses/storage*/workshops/crops/foodUnits) from actual
   entities/agents/storage/crops via deterministic cluster + nearest persisted
@@ -534,40 +542,37 @@ exclusive):
   stages/settlements/storage/`LifeTasks`/task events not traced).
   Headless lab: `pnpm sim:island-life` (default 2 days: 50/50 survivors, 0
   deaths, wall time varies by machine/load; this probe run measured
-  0.574/0.617/0.630/0.618 ms/tick for 2/5/10/20d, 4 settlements (2 camp, 2
-  village), 50/0 members/unaffiliated, 14 campfires (14 lit)/11 shelters, 2
-  storehouses, 0 workshops, 3 crops (1 ready), 0 storage actions/stock, 0
-  leisure, 0 refuels, 636 entities; tasks active/created/completed/expired
-  7/13/6/0; metrics JSON also
-  exposes `actionFailures`, `actionTotals.refuels`/`leisure`/`deposit`/
+  0.686/0.747/0.707/0.689 ms/tick for 2/5/10/20d, 4 settlements (4 village),
+  50/0 members/unaffiliated, 15 campfires (15 lit)/13 shelters, 4 storehouses,
+  0 workshops, 6 crops (3 ready), storage total 4, 0 leisure, 0 refuels, 657
+  entities; tasks active/created/completed/expired 10/18/8/0; metrics JSON
+  also exposes `actionFailures`, `actionTotals.refuels`/`leisure`/`deposit`/
   `withdraw`/`eat_from_storage`/`plant`/`harvest`/`build_storehouse`/
   `build_workshop`, `leisures`, `storage {...}`, `cropPlanted`/`cropHarvested`/
   `cropsPlanted`/`cropsReady`, `tasks {active,created,completed,expired,
   completedByKind,goals,list}`, `settlements {count,totalMembers,unaffiliated,
   byStage,transitions,list}` (transitions include `dissolved`, list entries
-  include all new fields), `animals.animalDrinks`/`animalHunts`; `--record`
-  writes a normal survival JSONL trace (22 lines at default sampling) and
-  failures exit 1 without `tracePath`; invalid args exit 2; no survivors exit
-  1). Default 5-day: 4 settlements (1 camp, 2 village, 1 town), 50/0
-  members/unaffiliated, 4 storehouses/3 workshops, deposits 27/withdrawals 32/
-  eat_from_storage 10, storage total 25 (food 0/wood 23/stone 2), crops live
-  11/ready 5 (cumulative plant 11/harvest 29), leisure 50, refuels 53, 15
-  campfires (8 lit)/13 shelters, transitions 4/0/9/1/0, tasks 1/28/17/10;
-  10-day: 4 settlements (3 village, 1 town), 50/0, 4 storehouses/4 workshops,
-  deposits 77/withdrawals 77/eat_from_storage 51, storage total 12 (food 1/
-  wood 4/stone 7), crops live 12/ready 8 (cumulative plant 12/harvest 64),
-  leisure 287, refuels 134, 15 campfires (9 lit)/15 shelters, transitions
-  4/0/11/2/0, tasks 1/47/28/18; 20-day: 4 settlements (1 camp, 1 village, 2
-  towns), 50/0, 4 storehouses/4 workshops, deposits 191/withdrawals 100/
-  eat_from_storage 170, storage total 8 (food 3/wood 0/stone 5), crops live
-  14/ready 11 (cumulative plant 14/harvest 151), leisure 834, refuels 316, 15
-  campfires (8 lit)/18 shelters, transitions 4/0/14/5/0, tasks 1/83/56/26
-  (completedByKind build_storehouse 4/build_workshop 3/stockpile_food 23/
-  harvest_crops 21/craft_tool 5), 50/50 survivors, 0 NPC deaths; all day-20
-  settlements are non-survival with storehouse/workshop/crops ≥1
-  (`settlement-1` camp, `settlement-2`/`settlement-3` towns, `settlement-4`
-  village). Rabbits/boars remain food-limited (104 / 31–53 over 2–20 days) and
-  wolves go 4/4/2/0. Bandwidth at default
+  include all new fields), `animals.herds {count,bySpecies,list}` +
+  `animals.animalDrinks`/`animalHunts`; `--record` writes a normal survival
+  JSONL trace (22 lines at default sampling) and failures exit 1 without
+  `tracePath`; invalid args exit 2; no survivors exit 1). Default 5-day: 4
+  settlements (3 village, 1 town), 50/0, 4 storehouses/3 workshops, deposits
+  16/withdrawals 24/eat_from_storage 0, storage total 13 (food 1/wood 11/stone
+  1), crops live 13/ready 13 (plant 13/harvest 20), leisure 16, refuels 47, 15
+  campfires (9 lit)/16 shelters, transitions 4/0/11/2/0, tasks 5/33/13/15,
+  animals 105/52/8 in 11 herds; 10-day: 4 settlements (1 camp, 1 village, 2
+  towns), 50/0, 4 storehouses/3 workshops, deposits 74/withdrawals 46/
+  eat_from_storage 62, storage total 16 (food 2/wood 8/stone 6), crops live
+  13/ready 10 (plant 13/harvest 51), leisure 293, refuels 143, 15 campfires
+  (10 lit)/16 shelters, transitions 4/0/13/4/0, tasks 1/49/29/19, animals
+  84/46/8 in 9 herds; 20-day: 4 settlements (2 village, 2 town), 48/2, 4
+  storehouses/4 workshops, deposits 164/withdrawals 65/eat_from_storage 166,
+  storage total 13 (food 1/wood 0/stone 12), crops live 14/ready 4 (plant
+  14/harvest 122), leisure 796, refuels 301, 15 campfires (8 lit)/16 shelters,
+  transitions 4/0/16/6/0, tasks 2/86/61/23 (completedByKind build_storehouse
+  4/build_workshop 4/stockpile_food 24/harvest_crops 22/craft_tool 7), 50/50
+  survivors, 0 NPC deaths, animals 102/18/8 in 6 herds; all day-20 settlements
+  are non-survival with storehouse/workshop/crops ≥1. Bandwidth at default
   `VIEW_RADIUS=192`: comparable join state/steady-state per active client
   (legacy full-upsert capture measured ~189 KB initial / ~0.45 MB/s before
   the latest entity additions; re-measure if bandwidth matters; lower
@@ -862,7 +867,7 @@ runs (single slow tick 89 ms on the join tick; several 50–90 ms spikes in
 chaos/auto-save runs), while steady-state p50/p95 stayed far below 50 ms.
 Deterministic parity is covered by
 `tests/survival/{lod,active-radius,perf-equivalence,world-scale}.test.ts` and
-the existing survival suite (326 tests across 24 files incl. LOD/scale,
+the existing survival suite (327 tests across 24 files incl. LOD/scale,
 island-town and island-life additions).
 
 Large-scale benchmark (`--entities 10000 --clients 32 --seconds 10 --json`,
@@ -973,7 +978,7 @@ details in [`docs/island-life.md`](island-life.md)):
 |---|---|---|---|---|
 | `Villager` | `{ id: string; name: string; role: "settler" }` | `true` | `true` | every 4 ticks |
 | `LifeAgent` | `{ id, name, hunger, thirst, energy, warmth, social, health, goal, action, settlementId: string \| null, stage: LifeStage }` (needs 0..100 satiety-style; goal/action codes; persisted settlement membership and stage) | `true` | `true` | every 4 ticks |
-| `LifeCreature` | `{ species: "rabbit" \| "boar" \| "wolf", energy, water, sex: "m" \| "f", ageTicks, cooldownUntilTick }` | `true` | `true` | every 4 ticks |
+| `LifeCreature` | `{ species: "rabbit" \| "boar" \| "wolf", energy, water, sex: "m" \| "f", ageTicks, cooldownUntilTick, herdId }` (`herdId` persistent/replicated herd/warren/pack id; islet `islet-rabbit`/`islet-boar`) | `true` | `true` | every 4 ticks |
 | `LifeShelter` | `{ ownerId: string; capacity: number }` (6) | `true` | `true` | every 8 ticks |
 | `LifeBonds` | `{ bonds: Array<{ id, familiarity, trust, talks }> }` (≤12) | `false` | `true` | — |
 | `LifeEcology` | `{ width: 64; height: 64; grass: number[]; moisture: number[]; fish: number[]; stats?: LifeStatsCounters }` on the global `world` singleton (persisted cumulative counters survive restore/offline) | `false` | `true` | — |
@@ -1000,8 +1005,13 @@ details in [`docs/island-life.md`](island-life.md)):
   `storehouse` must have valid positive-capacity `LifeStorage`; `LifeStorage`
   on non-storehouse entities is rejected on restore.
 - `rabbit`/`boar`/`wolf` — existing kinds + `Health` + `LifeCreature` (energy/
-  water persisted to 3 decimals); islet rabbits/boars carry `LifeCreature` but
-  are not driven by `lifeAnimalSystem`; the 4 founder wolves are guaranteed 2m/2f.
+  water persisted to 3 decimals; `herdId` group membership/community);
+  main-island animals spawn in compact herds (`life-herds.ts`: default 7
+  rabbit warrens, 5 boar sounders, 1 wolf pack of 4 with 2m/2f) and remain
+  cohesive (territory/roam/forage, herd alarm, pack hunting with kill sharing
+  and cooldown, offspring inherit herd id); islet rabbits/boars carry
+  `LifeCreature` (`islet-rabbit`/`islet-boar`) but are not driven by
+  `lifeAnimalSystem`.
 - Task board and stage goals (`LifeTasks`) live on the global `world` singleton; task
   actions reuse existing action codes (`gathering`/`storing`/`crafting`) and
   task/goal events are `life-event` kind `task` (`phase: created|completed|
@@ -2808,7 +2818,7 @@ needs/movement/portal) remain active for players and shared structures.
   original 4 per-space fields and `traceEcologyFromRaw` stays legacy-exact)
   and `runEvolutionSim` daily/summary additive metrics.
   The survival suite was 21 test files / 239 tests at that point (now 24 files
-  / 326 tests with island-town and island-life); all pass alongside `typecheck`, `build`,
+  / 327 tests with island-town and island-life); all pass alongside `typecheck`, `build`,
   trace/offline-advance/stability and persistence-policy suites.
 - Quests, achievements and factions (`tests/survival/quests-achievements-factions.test.ts`):
   content payload quests/achievements/factions/commands/fresh copies, component
@@ -2847,8 +2857,8 @@ needs/movement/portal) remain active for players and shared structures.
   two independent restores match, continuation to completion), offline freeze
   with base clock advancing and resume; snapshot config mismatch/shape
   validation (all gameState fields) and end-to-end `WorldHost` rejection.
-- Island-life scenario (`tests/survival/island-life.test.ts`, 66 tests in seven
-  groups (5 + 1 + 4 + 7 + 13 + 10 + 26); full design in
+- Island-life scenario (`tests/survival/island-life.test.ts`, 67 tests in seven
+  groups (5 + 2 + 4 + 7 + 13 + 10 + 26); full design in
   [`docs/island-life.md`](island-life.md)): activation/
   config/components (default survival unchanged, game id/components/cadences/
   snapshot hooks incl. `LifeTasks` cadence 10 and 36 components, custom life
@@ -2861,7 +2871,10 @@ needs/movement/portal) remain active for players and shared structures.
   spawn/ecology initialization (50 safe deterministic islanders distributed
   across the four planned sites `[18,12,10,10]`, bounded
   4096-cell ecology, area-scaled rabbits/boars, exact `ISLAND_LIFE_WOLF_COUNT`
-  wolves); GOAP planner (fishing→cook→eat, aligned +1 gather yields and
+  wolves); animal herds (compact initial 7 rabbit/5 boar/1 wolf groups with
+  both sexes and `herdId`, 600-tick cohesion/territory/cap checks, births
+  inherit existing herd ids, `animals.herds` stats, corrupt `LifeCreature`
+  snapshot validation); GOAP planner (fishing→cook→eat, aligned +1 gather yields and
   refuel/relight plans from zero wood or with an unlit fire, cold→campfire→warm,
   shelter, preconditions/effects/costs, empty plan, graceful `null`, trait
   overrides); one-day live behavior (all actions incl. events/bonds,
@@ -2953,8 +2966,8 @@ needs/movement/portal) remain active for players and shared structures.
   range/assignee type/ticks/nextId, corrupt goals/requirements/metCount); and
   `LifeTasks` snapshot persistence with offline freeze of tasks/goals and zero
   events; planned village site test builds the workshop and plants crops on
-  the site's zoned lots. Full suite now 103 files / 1092 tests (`vitest list`;
-  326 survival tests / 24 files; targeted island-life 66 pass; final full
-  parallel run passed 1092/1092).
+  the site's zoned lots. Full suite now 103 files / 1093 tests (`vitest list`;
+  327 survival tests / 24 files; targeted island-life 67 pass; final full
+  parallel run passed 1093/1093).
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

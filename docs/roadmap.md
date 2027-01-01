@@ -446,9 +446,10 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       / 298 tests; full suite 103 files / 1064 tests (`vitest list`; full
       parallel run can show unrelated town/animals timeout 1063/1064,
       targeted stable); superseded by 6.6 (56 tests / 316 survival / 1082
-      full), 6.7 (historical 64 tests / 324 survival / 1090 full) and 6.8
-      (current 66 tests / 326 survival / 1092 full; final full parallel run
-      passed 1092/1092); docs
+      full), 6.7 (historical 64 tests / 324 survival / 1090 full), 6.8
+      (historical 66 tests / 326 survival / 1092 full) and 6.9 (current 67
+      tests / 327 survival / 1093 full; final full parallel run passed
+      1093/1093); docs
       `docs/island-life.md`, `docs/survival-validation.md`, `README.md`,
       `AGENTS.md`, `docs/evolution-trace.md`, `docs/deployment.md`.
 
@@ -772,6 +773,57 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       `README.md`, `AGENTS.md`. Previous section 6.7 probe numbers are
       historical (pre-planned-map); 6.8 numbers supersede them.
 
+
+- [x] **6.9 Animal herds / communities for island-life** (rabbits warrens,
+      boars sounders, wolf pack; `games/survival/life-herds.ts` + runtime
+      `herds` + `LifeCreature.herdId`):
+      `planAnimalHerds` spawns compact deterministic groups around safe spaced
+      centers with both sexes (default 40 rabbits → 7 warrens of 5–6, 24 boars
+      → 5 sounders of 4–5, 4 wolves → 1 pack 2m/2f in forest near prey using
+      `nearAnchors`; islet `islet-rabbit`/`islet-boar` static); `herdId`
+      persisted+replicated on `LifeCreature` (`rabbit-N`/`boar-N`/`wolf-N`),
+      restore validates every rabbit/boar/wolf has plain `LifeCreature`
+      (species enum, finite energy/water 0..100, sex m/f, non-negative safe
+      integer ageTicks/cooldownUntilTick, non-empty herdId). Runtime groups by
+      herdId with fixed home territory, shared roam/forage target (herbivores
+      pick best grass cell within territory radius rabbit 12/boar 14/wolf 20,
+      refresh 110–190/160–270/200–330 ticks or when local grass <5), per-member
+      slot offsets around roam, cohesion regrouping (rabbit 4.5/boar 5.5/wolf
+      7; stragglers regroup before grazing), territory return, herd alarm/flee
+      (rabbit wolf 6/hunter 5.5, boar wolf 5/hunter 4.5, alert radius 12/11,
+      70-tick alarm, never refreshed by reactors), shared watering targets.
+      Wolf pack shares quarry target (700-tick TTL), members within +4 pick
+      same prey, attack 8 dmg at ≤1.7; kill shares +20 energy to living
+      packmates (killer +35), 520-tick pack hunt cooldown; hungry wolves fall
+      back island-wide if no local prey. Reproduction: soft herd caps rabbit
+      26/boar 18/wolf 8, local forage max over 5×5 ecology cells ≥15,
+      same-herd-preferred/nearest cross-herd-fallback mate within 11/12/14,
+      offspring inherit herdId; density/food-limited above 60% of global caps
+      110/55/8. NPC `handleHunt` aborts on critical own needs (hunger/thirst
+      <32, warmth <35, energy <22, health <40) releasing prey reservation.
+      `getIslandLifeStats().animals.herds {count,bySpecies,list:[{id,species,
+      members,x,y}]}` + sim result `animals.herds`; web animal inspector shows
+      `群落 <野兔群-N/野猪群-N/狼群-N>`; observer unchanged (animals cluster
+      visually in trace maps). Probes (all 50/50 survivors, 0 NPC deaths):
+      4 settlements each; stages 2d 4 village, 5d 3 village+1 town, 10d 1
+      camp+1 village+2 town, 20d 2 village+2 town; transitions 4/0/8/0/0,
+      4/0/11/2/0, 4/0/13/4/0, 4/0/16/6/0; animals rabbit 109/105/84/102, boar
+      35/52/46/18, wolf 8 throughout, herd counts 12/11/9/6; births
+      86/28/4,128/64/4,228/117/4,451/181/12; predation 3/8/14/29; hunts
+      31/91/206/405; storage totals 4/13/16/13; crops live 6/13/13/14; tasks
+      created/completed/expired/active 18/8/0/10, 33/13/15/5, 49/29/19/1,
+      86/61/23/2; 0.686/0.747/0.707/0.689 ms/tick. Tests:
+      `tests/survival/island-life.test.ts` **67 tests / 7 groups**
+      (5+2+4+7+13+10+26; group 2 adds herd spawn/cohesion/birth-inheritance
+      test, group 6 adds corrupt LifeCreature rejections, group 7 storehouse
+      test checks empty storage at creation and allows later surplus
+      deposits); survival suite 24 files / 327 tests; full suite 103 files /
+      1093 tests per `vitest list` (final full parallel run passed 1093/1093
+     ); docs `docs/island-life.md`,
+      `docs/survival-validation.md`, `docs/deployment.md`,
+      `docs/evolution-trace.md`, `README.md`, `AGENTS.md`. Previous 6.8
+      probe numbers are historical; 6.9 numbers supersede them.
+
 ## Execution order
 
 1. Phase 1.1–1.5 (animal evolution core + lab) — then dashboard/observer (1.8)
@@ -779,6 +831,6 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 3. Phase 2.1–2.5 (economy, interiors, visitor interaction, hazards, LLM depth)
 4. Phase 3.1–3.6 (observability, RBAC, persistence, sharding, LOD, protocol)
 5. Phase 4.1–4.4 (town interactive client, MCP/bot, polish, Godot sync)
-6. Phase 6.1–6.8 (survival content) interleaved when independent
+6. Phase 6.1–6.9 (survival content) interleaved when independent
 7. Final audit: full test/typecheck/build/sdk check, docs/screenshots refresh, long-run
    default lab and soak run, release notes.

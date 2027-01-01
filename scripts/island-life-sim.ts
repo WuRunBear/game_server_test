@@ -192,6 +192,11 @@ export interface IslandLifeSimResult {
   };
   animals: {
     counts: { rabbit: number; boar: number; wolf: number };
+    herds: {
+      count: number;
+      bySpecies: { rabbit: number; boar: number; wolf: number };
+      list: Array<{ id: string; species: string; members: number; x: number; y: number }>;
+    };
     births: { rabbit: number; boar: number; wolf: number };
     deaths: { rabbit: number; boar: number; wolf: number };
     predation: number;
@@ -552,6 +557,11 @@ export async function runIslandLifeSim(options: SimOptions): Promise<IslandLifeS
     },
     animals: {
       counts: { ...stats.animals.counts },
+      herds: {
+        count: stats.animals.herds.count,
+        bySpecies: { ...stats.animals.herds.bySpecies },
+        list: stats.animals.herds.list.map((entry) => ({ ...entry })),
+      },
       births: { ...stats.animals.births },
       deaths: { ...stats.animals.deaths },
       predation: stats.animals.predation,

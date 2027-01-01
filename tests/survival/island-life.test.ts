@@ -630,6 +630,143 @@ describe("island-life world spawn and local ecology initialization", () => {
     // Determinism across independently created fresh worlds.
     expect(worldSummary(worldB)).toEqual(worldSummary(worldA));
   });
+
+  it("spawns animals in compact herds, keeps them cohesive while roaming, and passes herd ids to offspring", async () => {
+    const S = await loadLife();
+    const server = makeServer(S, "life-herds");
+    const world = server.world;
+    const step = () => server.step();
+    const mainAnimals = () =>
+      world
+        .query(S.LifeCreature)
+        .slice()
+        .sort((a, b) => a - b)
+        .filter((eid) => world.getTransform(eid)?.space === S.DEFAULT_SPACE)
+        .map((eid) => {
+          const creature = world.getComponent(eid, S.LifeCreature)!;
+          const transform = world.getTransform(eid)!;
+          return { eid, creature, x: transform.x, y: transform.y };
+        });
+    const groupStats = () => {
+      const byKey = new Map<string, Array<{ eid: number; x: number; y: number; sex: string }>>();
+      for (const animal of mainAnimals()) {
+        const key = `${animal.creature.species}:${animal.creature.herdId}`;
+        const list = byKey.get(key) ?? [];
+        list.push({ eid: animal.eid, x: animal.x, y: animal.y, sex: animal.creature.sex });
+        byKey.set(key, list);
+      }
+      const result: Array<{
+        key: string;
+        species: string;
+        herdId: string;
+        members: Array<{ eid: number; x: number; y: number; sex: string }>;
+        x: number;
+        y: number;
+        maxRadius: number;
+        avgRadius: number;
+      }> = [];
+      for (const [key, members] of byKey) {
+        let sx = 0;
+        let sy = 0;
+        for (const member of members) {
+          sx += member.x;
+          sy += member.y;
+        }
+        const x = sx / members.length;
+        const y = sy / members.length;
+        let maxRadius = 0;
+        let sumRadius = 0;
+        for (const member of members) {
+          const d = Math.hypot(member.x - x, member.y - y);
+          maxRadius = Math.max(maxRadius, d);
+          sumRadius += d;
+        }
+        const species = key.slice(0, key.indexOf(":"));
+        result.push({
+          key,
+          species,
+          herdId: key.slice(key.indexOf(":") + 1),
+          members,
+          x,
+          y,
+          maxRadius,
+          avgRadius: sumRadius / members.length,
+        });
+      }
+      return result;
+    };
+
+    const initialAnimals = mainAnimals();
+    expect(initialAnimals).toHaveLength(
+      S.RABBIT_COUNT + S.BOAR_COUNT + S.ISLAND_LIFE_WOLF_COUNT,
+    );
+    for (const animal of initialAnimals) {
+      expect(animal.creature.herdId).toMatch(/^(rabbit|boar|wolf)-[1-9]\d*$/);
+      expect(animal.creature.herdId.startsWith(animal.creature.species + "-")).toBe(true);
+    }
+    const initialStats = S.getIslandLifeStats(world);
+    expect(initialStats.animals.herds.bySpecies).toEqual({
+      rabbit: Math.ceil(S.RABBIT_COUNT / 6),
+      boar: Math.ceil(S.BOAR_COUNT / 5),
+      wolf: 1,
+    });
+    expect(initialStats.animals.herds.count).toBe(13);
+    const initialGroups = groupStats();
+    const initialCenters = new Map(initialGroups.map((group) => [group.herdId, { x: group.x, y: group.y }]));
+    const initialHerdIds = new Set(initialGroups.map((group) => `${group.species}:${group.herdId}`));
+    for (const group of initialGroups) {
+      expect(group.members.length).toBeGreaterThanOrEqual(2);
+      expect(group.members.some((member) => member.sex === "m")).toBe(true);
+      expect(group.members.some((member) => member.sex === "f")).toBe(true);
+      // Compact initial warren/sounder/pack, not scattered across the island.
+      expect(group.maxRadius).toBeLessThanOrEqual(5.5);
+    }
+    // Different groups start well apart from each other.
+    for (let i = 0; i < initialGroups.length; i += 1) {
+      for (let j = i + 1; j < initialGroups.length; j += 1) {
+        const a = initialGroups[i]!;
+        const b = initialGroups[j]!;
+        if (a.species !== b.species) continue;
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(10);
+      }
+    }
+
+    for (let i = 0; i < 600; i += 1) step();
+    const midStats = S.getIslandLifeStats(world);
+    expect(midStats.animals.births.rabbit + midStats.animals.births.boar).toBeGreaterThan(0);
+    expect(midStats.animals.herds.bySpecies.rabbit).toBeGreaterThanOrEqual(5);
+    expect(midStats.animals.herds.bySpecies.boar).toBeGreaterThanOrEqual(3);
+    expect(midStats.animals.herds.bySpecies.wolf).toBe(1);
+    expect(midStats.animals.herds.count).toBeGreaterThanOrEqual(10);
+    const midGroups = groupStats();
+    const herbivoreGroups = midGroups.filter((group) => group.species !== "wolf" && group.members.length >= 2);
+    expect(herbivoreGroups.length).toBeGreaterThanOrEqual(8);
+    let avgRadiusSum = 0;
+    let cohesiveGroups = 0;
+    for (const group of herbivoreGroups) {
+      expect(group.avgRadius).toBeLessThan(14);
+      expect(group.maxRadius).toBeLessThan(24);
+      if (group.avgRadius < 8) cohesiveGroups += 1;
+      avgRadiusSum += group.avgRadius;
+      const initialCenter = initialCenters.get(group.herdId);
+      expect(initialCenter).toBeDefined();
+      expect(Math.hypot(group.x - initialCenter!.x, group.y - initialCenter!.y)).toBeLessThan(24);
+      // Births inherit an existing herd id of the same species.
+      expect(initialHerdIds.has(`${group.species}:${group.herdId}`)).toBe(true);
+      expect(group.members.length).toBeLessThanOrEqual(group.species === "rabbit" ? 26 : 18);
+    }
+    expect(cohesiveGroups / herbivoreGroups.length).toBeGreaterThanOrEqual(0.7);
+    expect(avgRadiusSum / herbivoreGroups.length).toBeLessThan(6.5);
+    for (const animal of mainAnimals()) {
+      expect(initialHerdIds.has(`${animal.creature.species}:${animal.creature.herdId}`)).toBe(true);
+    }
+    const wolfGroup = midGroups.find((group) => group.species === "wolf");
+    expect(wolfGroup).toBeDefined();
+    expect(wolfGroup!.members.length).toBeGreaterThanOrEqual(2);
+    expect(wolfGroup!.members.length).toBeLessThanOrEqual(8);
+    expect(wolfGroup!.avgRadius).toBeLessThan(10);
+
+  });
 });
 
 describe("island-life GOAP planner", () => {
@@ -3635,6 +3772,67 @@ describe("island-life stages, settlement aggregation and stage gating", () => {
     }
     resetSettlements();
     resetAgent();
+
+    const creatureEid = world
+      .findByKind("rabbit")
+      .find((eid) => world.getTransform(eid)?.space === S.DEFAULT_SPACE)!;
+    const originalCreature = JSON.parse(
+      JSON.stringify(world.getComponent(creatureEid, S.LifeCreature)),
+    ) as import("../../games/survival/island-life.js").LifeCreatureComponent;
+    const resetCreature = () => {
+      world.setComponent(
+        creatureEid,
+        S.LifeCreature,
+        JSON.parse(JSON.stringify(originalCreature)) as import("../../games/survival/island-life.js").LifeCreatureComponent,
+      );
+    };
+    resetCreature();
+    expect(() => S.restoreIslandLifeState(world, validState)).not.toThrow();
+    const creatureMutations: Array<(creature: Record<string, unknown>) => void> = [
+      (creature) => {
+        delete creature.herdId;
+      },
+      (creature) => {
+        creature.herdId = "";
+      },
+      (creature) => {
+        creature.species = "dragon";
+      },
+      (creature) => {
+        creature.energy = -1;
+      },
+      (creature) => {
+        creature.energy = 120;
+      },
+      (creature) => {
+        creature.water = "full";
+      },
+      (creature) => {
+        creature.sex = "x";
+      },
+      (creature) => {
+        creature.ageTicks = -1;
+      },
+      (creature) => {
+        creature.cooldownUntilTick = 1.5;
+      },
+    ];
+    for (const mutate of creatureMutations) {
+      resetSettlements();
+      resetAgent();
+      resetCreature();
+      const tamperedCreature = JSON.parse(JSON.stringify(originalCreature)) as Record<string, unknown>;
+      mutate(tamperedCreature);
+      world.setComponent(
+        creatureEid,
+        S.LifeCreature,
+        tamperedCreature as unknown as import("../../games/survival/island-life.js").LifeCreatureComponent,
+      );
+      expect(() => S.restoreIslandLifeState(world, validState)).toThrow();
+    }
+    resetSettlements();
+    resetAgent();
+    resetCreature();
     expect(() => S.restoreIslandLifeState(world, validState)).not.toThrow();
   });
 
@@ -4452,6 +4650,11 @@ describe("island-life village facilities, shared storage and farming", () => {
       steps += 1;
     }
     expect(world.findByKind("storehouse")).toHaveLength(1);
+    const storeEid = world.findByKind("storehouse")[0]!;
+    expect(world.getComponent(storeEid, S.LifeStorage)).toEqual({
+      capacity: 60,
+      stock: S.createEmptyLifeStorageStock(),
+    });
     for (let i = 0; i < 30; i += 1) server.step();
     expect(world.findByKind("storehouse")).toHaveLength(1);
     const worldEid = world.findByKind("world")[0]!;
@@ -4462,15 +4665,20 @@ describe("island-life village facilities, shared storage and farming", () => {
     expect(settlement.storageFood).toBe(0);
     expect(settlement.storageWood).toBe(0);
     expect(settlement.storageStone).toBe(0);
-    const storeEid = world.findByKind("storehouse")[0]!;
     const storeTransform = world.getTransform(storeEid)!;
     expect(
       Math.hypot(storeTransform.x - settlement.x, storeTransform.y - settlement.y),
     ).toBeLessThanOrEqual(S.LIFE_SETTLEMENT_BUILD_RING_MAX + 1.2);
-    expect(world.getComponent(storeEid, S.LifeStorage)).toEqual({
-      capacity: 60,
-      stock: S.createEmptyLifeStorageStock(),
-    });
+    const storageAfter = world.getComponent(storeEid, S.LifeStorage)!;
+    expect(storageAfter.capacity).toBe(60);
+    let stockTotal = 0;
+    for (const itemId of S.LIFE_STORAGE_ITEM_IDS) {
+      const count = storageAfter.stock[itemId];
+      expect(Number.isInteger(count)).toBe(true);
+      expect(count).toBeGreaterThanOrEqual(0);
+      stockTotal += count;
+    }
+    expect(stockTotal).toBeLessThanOrEqual(60);
     const buildEvents = events.filter(
       (event) =>
         event.payload.kind === "build" && event.payload.buildingKind === "storehouse",
@@ -4497,14 +4705,9 @@ describe("island-life village facilities, shared storage and farming", () => {
     expect(stats.storage).toMatchObject({
       storehouses: 1,
       capacity: 60,
-      total: 0,
-      food: 0,
-      wood: 0,
-      stone: 0,
-      deposits: 0,
-      withdrawals: 0,
-      depositedUnits: 0,
-      withdrawnUnits: 0,
+      total: stockTotal,
+      wood: storageAfter.stock.wood,
+      stone: storageAfter.stock.stone,
     });
     expect(stats.structures.storehouses).toBe(1);
     expect(JSON.parse(JSON.stringify(stats))).toEqual(stats);

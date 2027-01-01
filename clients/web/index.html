@@ -2120,7 +2120,8 @@
       water: finiteNumber(c.water),
       sex: sex,
       ageTicks: finiteNumber(c.ageTicks),
-      cooldownUntilTick: finiteNumber(c.cooldownUntilTick)
+      cooldownUntilTick: finiteNumber(c.cooldownUntilTick),
+      herdId: typeof c.herdId === "string" ? cleanText(c.herdId, 32) : ""
     };
   }
 
@@ -7926,6 +7927,13 @@
           creatureMeta.push("年龄 " + (ageDays >= 1
             ? Math.floor(ageDays) + " 天"
             : Math.max(0, Math.round(creature.ageTicks)) + " tick"));
+        }
+        if (creature.herdId) {
+          var herdText = creature.herdId;
+          if (herdText.indexOf("rabbit-") === 0) herdText = "野兔群-" + herdText.slice(7);
+          else if (herdText.indexOf("boar-") === 0) herdText = "野猪群-" + herdText.slice(5);
+          else if (herdText.indexOf("wolf-") === 0) herdText = "狼群-" + herdText.slice(5);
+          creatureMeta.push("群落 " + herdText);
         }
         if (creatureMeta.length > 0) lines.push(creatureMeta.join(" · "));
         lines.push("实体 #" + ent.id);
