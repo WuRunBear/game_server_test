@@ -13,6 +13,60 @@ import {
   ISLAND_TOWN_CONFIG,
   ISLAND_TOWN_ENABLED,
 } from "./scenario-config.js";
+import {
+  BIOMES,
+  PLAYER_RADIUS,
+  TIDE_FLOODABLE_RATIO,
+  TIDE_FLOOD_SEED,
+  TILE_FOREST,
+  TILE_GRASS,
+  TILE_PATH,
+  TILE_ROCK,
+  TILE_SAND,
+  TILE_WATER,
+  hash3,
+  hash32,
+  mulberry32,
+  valueNoise,
+  type IslandMap,
+  type MapPayload,
+  type SurvivalMap,
+  type TileType,
+  type Vec2,
+} from "./map-core.js";
+import { generateIslandLifeMap as generatePlannedIslandLifeMap } from "./island-plan.js";
+
+export {
+  BIOMES,
+  PLAYER_RADIUS,
+  TIDE_FLOODABLE_RATIO,
+  TIDE_FLOOD_SEED,
+  TILE_FOREST,
+  TILE_GRASS,
+  TILE_PATH,
+  TILE_ROCK,
+  TILE_SAND,
+  TILE_WATER,
+  hash32,
+  mulberry32,
+};
+export type { IslandMap, MapPayload, SurvivalMap, TileType, Vec2 };
+export * from "./island-plan.js";
+
+export const DEFAULT_SPACE = "default";
+export const ISLET_SPACE = "islet";
+export const SPACE_IDS: readonly string[] = Object.freeze([DEFAULT_SPACE, ISLET_SPACE]);
+/** Chinese display name of the main island in the island-town scenario. */
+export const ISLAND_TOWN_SPACE_NAME = "希望岛";
+/** Chinese display name of the main island in the island-life scenario. */
+export const ISLAND_LIFE_SPACE_NAME = "希望岛";
+const SCENARIO_MAP_ENABLED = ISLAND_TOWN_ENABLED || ISLAND_LIFE_ENABLED;
+/** Chinese display labels for map payloads. */
+export const SPACE_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  [DEFAULT_SPACE]: SCENARIO_MAP_ENABLED ? ISLAND_TOWN_SPACE_NAME : "主岛",
+  [ISLET_SPACE]: "副岛",
+});
+export const SPACE_LABELS = SPACE_NAMES;
 
 // ---------------------------------------------------------------------------
 // Environment configuration (read once at module load)
@@ -159,134 +213,6 @@ export const DEFAULT_AREA_SCALE = (MAP_WIDTH * MAP_HEIGHT) / (BASE_MAP_SIZE * BA
 /** Area relative to the original 32x32 islet (1 at scale 1). */
 export const ISLET_AREA_SCALE = (ISLET_WIDTH * ISLET_HEIGHT) / (BASE_ISLET_SIZE * BASE_ISLET_SIZE);
 
-export const TILE_WATER = 0;
-export const TILE_SAND = 1;
-export const TILE_GRASS = 2;
-export const TILE_FOREST = 3;
-export const TILE_ROCK = 4;
-
-export type TileType = 0 | 1 | 2 | 3 | 4;
-
-export const DEFAULT_SPACE = "default";
-export const ISLET_SPACE = "islet";
-export const SPACE_IDS: readonly string[] = Object.freeze([DEFAULT_SPACE, ISLET_SPACE]);
-/** Chinese display name of the main island in the island-town scenario. */
-export const ISLAND_TOWN_SPACE_NAME = "希望岛";
-/** Chinese display name of the main island in the island-life scenario. */
-export const ISLAND_LIFE_SPACE_NAME = "希望岛";
-const SCENARIO_MAP_ENABLED = ISLAND_TOWN_ENABLED || ISLAND_LIFE_ENABLED;
-/** Chinese display labels for map payloads. */
-export const SPACE_NAMES: Readonly<Record<string, string>> = Object.freeze({
-  [DEFAULT_SPACE]: SCENARIO_MAP_ENABLED ? ISLAND_TOWN_SPACE_NAME : "主岛",
-  [ISLET_SPACE]: "副岛",
-});
-export const SPACE_LABELS = SPACE_NAMES;
-export const PLAYER_RADIUS = 0.3;
-
-export const BIOMES: Readonly<Record<string, string>> = Object.freeze({
-  "0": "water",
-  "1": "sand",
-  "2": "grass",
-  "3": "forest",
-  "4": "rock",
-});
-
-export interface IslandMap {
-  readonly width: number;
-  readonly height: number;
-  /** Row-major tile ids: y * width + x. */
-  readonly tiles: TileType[];
-}
-
-export type SurvivalMap = IslandMap;
-
-export interface Vec2 {
-  x: number;
-  y: number;
-}
-
-export interface MapPayload {
-  space: string;
-  name: string;
-  width: number;
-  height: number;
-  tiles: number[];
-  biomes: Record<string, string>;
-  /** Row-major tile indices of tide-floodable sand tiles (sorted ascending). */
-  floodable: number[];
-}
-
-/** Fraction of sand tiles selected as tide-floodable by coordinate hash. */
-export const TIDE_FLOODABLE_RATIO = 0.42;
-const TIDE_FLOOD_SEED = 0x71de;
-
-// ---------------------------------------------------------------------------
-// Deterministic PRNG / hash / value noise
-// ---------------------------------------------------------------------------
-
-/** Mulberry32 seeded PRNG returning floats in [0, 1). */
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Deterministic 32-bit integer hash of a few inputs, returned as uint32. */
-export function hash32(...values: number[]): number {
-  let h = 0x9e3779b9;
-  for (const value of values) {
-    h = (h ^ Math.imul(value | 0, 0x85ebca6b)) >>> 0;
-    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  }
-  h ^= h >>> 16;
-  return h >>> 0;
-}
-
-/** Allocation-free equivalent of hash32(a, b, c). */
-function hash3(a: number, b: number, c: number): number {
-  let h = 0x9e3779b9;
-  h = (h ^ Math.imul(a | 0, 0x85ebca6b)) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  h = (h ^ Math.imul(b | 0, 0x85ebca6b)) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  h = (h ^ Math.imul(c | 0, 0x85ebca6b)) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  h ^= h >>> 16;
-  return h >>> 0;
-}
-
-function hash2(seed: number, x: number, y: number): number {
-  let h = (seed ^ Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263)) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-function smoothstep(t: number): number {
-  return t * t * (3 - 2 * t);
-}
-
-function valueNoise(seed: number, x: number, y: number, scale: number): number {
-  const gx = x / scale;
-  const gy = y / scale;
-  const x0 = Math.floor(gx);
-  const y0 = Math.floor(gy);
-  const tx = smoothstep(gx - x0);
-  const ty = smoothstep(gy - y0);
-  const v00 = hash2(seed, x0, y0);
-  const v10 = hash2(seed, x0 + 1, y0);
-  const v01 = hash2(seed, x0, y0 + 1);
-  const v11 = hash2(seed, x0 + 1, y0 + 1);
-  const top = v00 * (1 - tx) + v10 * tx;
-  const bottom = v01 * (1 - tx) + v11 * tx;
-  return top * (1 - ty) + bottom * ty;
-}
-
 // ---------------------------------------------------------------------------
 // Map generation
 // ---------------------------------------------------------------------------
@@ -301,7 +227,7 @@ export function generateMap(seed: number = MAP_SEED): IslandMap {
     return generateIslandTownMap(seed, ISLAND_TOWN_CONFIG.mapSize);
   }
   if (ISLAND_LIFE_ENABLED) {
-    return generateIslandLifeMap(seed, ISLAND_LIFE_CONFIG.mapSize);
+    return generatePlannedIslandLifeMap(seed, ISLAND_LIFE_CONFIG.mapSize);
   }
   const width = MAP_WIDTH;
   const height = MAP_HEIGHT;
@@ -412,18 +338,6 @@ export function generateIslandTownMap(
   }
 
   return { width, height, tiles };
-}
-
-/**
- * Generate the deterministic island-life scenario map. Shares the clean
- * two-lobed island generator with the island-town scenario so both scenarios
- * use the same named island (`希望岛`) while keeping independent configs.
- */
-export function generateIslandLifeMap(
-  seed: number = MAP_SEED,
-  size: number = ISLAND_LIFE_CONFIG.mapSize,
-): IslandMap {
-  return generateIslandTownMap(seed, size);
 }
 
 /**
@@ -551,13 +465,17 @@ export function buildMapPayload(
     }
   }
   const data = mapPayloadData(map);
+  const biomes: Record<string, string> = {};
+  for (const [tileId, biome] of Object.entries(BIOMES)) {
+    if (data.tiles.includes(Number(tileId) as TileType)) biomes[tileId] = biome;
+  }
   return {
     space: resolvedSpace,
     name: SPACE_NAMES[resolvedSpace] ?? resolvedSpace,
     width: map.width,
     height: map.height,
     tiles: [...data.tiles],
-    biomes: { ...BIOMES },
+    biomes,
     floodable: [...data.floodable],
   };
 }

@@ -431,7 +431,7 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       dist 22.88, 50/50 survivors, 0 NPC deaths; day20 `survival` settlement
       retains 4 fires/3 shelters with 0 spatial members by design; transitions
       regressed 9 / dissolved 0. Those 6.5 probe numbers/stages are superseded
-      by 6.6 and 6.7 below (historical 6.5 probes; current 6.7: 2d 3 camp,
+      by 6.6, then 6.7, and 6.8 below (historical 6.5/6.7 probes; 6.8 is current: 2d 2 camp+2 village,
       5d 1 camp/1 village/1 town, 10d 1 survival/2 village/1 town (4
       settlements), 20d 3 camp/1 village/1 town (5 settlements)). Thresholds are slice tuning, not full town content; future stages/buildings/life remain; main island only, no corpse,
       legacy player fish remains uncoupled. Tests: `tests/survival/
@@ -446,7 +446,9 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       / 298 tests; full suite 103 files / 1064 tests (`vitest list`; full
       parallel run can show unrelated town/animals timeout 1063/1064,
       targeted stable); superseded by 6.6 (56 tests / 316 survival / 1082
-      full) and 6.7 (current 64 tests / 324 survival / 1090 full); docs
+      full), 6.7 (historical 64 tests / 324 survival / 1090 full) and 6.8
+      (current 66 tests / 326 survival / 1092 full; final full parallel run
+      passed 1092/1092); docs
       `docs/island-life.md`, `docs/survival-validation.md`, `README.md`,
       `AGENTS.md`, `docs/evolution-trace.md`, `docs/deployment.md`.
 
@@ -683,7 +685,8 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       progress-target (completed uses new `success` log level); HUD/
       LifeStorage/storehouse hover/settlement events preserved; observer trace
       unchanged (LifeTasks and `task` events not traced). Headless lab adds
-      `tasks` shape/summary; probes (this run 0.673/0.665/0.680/0.634 ms/tick
+      `tasks` shape/summary; historical 6.7-slice probes (superseded by 6.8;
+      this run 0.673/0.665/0.680/0.634 ms/tick
       for 2/5/10/20d, all 50/50 survivors 0 NPC deaths): 2d 3 camp, 50/0,
       transitions 3/0/3/0/0, 1 storehouse/0 workshops, storage total0, crops
       0/0, leisure0, refuel1, tasks created/completed/expired/active 7/4/0/3,
@@ -721,6 +724,54 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       `docs/roadmap.md`, `docs/deployment.md`, `docs/evolution-trace.md`,
       `docs/accessibility.md`.
 
+
+- [x] **6.8 Planned island layout for island-life** (code-first adaptation of
+      the reference map pipeline; default survival/island-town geometry
+      unchanged):
+      `games/survival/island-plan.ts` (+ `map-core.ts` shared tile/PRNG
+      primitives, re-exported through `map.ts`; `TILE_PATH=5` / `path` biome):
+      seeded coast/beach + highland with forest skirt + freshwater lake and
+      outward stream; region stats (`ocean`, `freshwater`, `beach`, `meadow`,
+      `forest`, `highland`, `village`, `trail`; tileCount/centroid/bounds);
+      planned village sites (4 at 128, 3 at 96, 2 at 64; clearings 10/8/6.5
+      radius to grass, 3×3 plaza + cardinal lanes, full layout 24 zoned lots:
+      4 campfire, 10 shelter, 1 storehouse, 1 workshop, 8 crop; compact small
+      map layout) with planned quarry rock outcrops and 4-neighbour A* trails
+      to the central 3×3 plaza (water fords allowed; planned lots excluded);
+      fail-fast validation (main land component ≥98%, sites reachable, plaza/
+      lot/spawn invariants, separated clearings); `getIslandLifePlan(seed,size)`
+      cache + `ISLAND_LIFE_LAYOUT_VERSION=2` persisted in snapshot `gameState`
+      (`{scenario, layoutVersion, seed, mapSize, npcCount, worldScale,
+      isletSeed, isletWidth, isletHeight}`; old/mismatched snapshots rejected);
+      `buildMapPayload` includes `"5":"path"` only on maps containing path
+      tiles; web/observer render `path` (observer `小径` legend); ecology
+      weight `path*18`. NPC spawns grouped by planned site
+      (`planIslandLifeNpcSpawns`, 50 → `[18,12,10,10]`), home site derived
+      from islander id keeps survival campfire/shelter builds at planned lots;
+      settlement facility/crop builds use matching planned lots with
+      clearing-contained overflow; non-site synthetic settlements keep legacy
+      ring 2.6..5.5. `planIslandLifeResourceSpawns` local quotas per site
+      (tree3/stone2/berry2/herb1/iron1/driftwood1) + global fill with
+      unchanged spec counts; resource/boar/rabbit/wolf spawns exclude planned
+      clearings/commons (`islandLifeExclusionTiles`). Probes (planned map, all
+      50/50 survivors 0 NPC deaths): 4 settlements at 2/5/10/20d; stages 2d
+      2 camp+2 village, 5d 1 camp+2 village+1 town, 10d 3 village+1 town, 20d
+      1 camp+1 village+2 town; transitions 4/0/6/0/0, 4/0/9/1/0, 4/0/11/2/0,
+      4/0/14/5/0; tasks created/completed/expired/active 13/6/0/7, 28/17/10/1,
+      47/28/18/1, 83/56/26/1; storage totals 0/25/12/8; crops live
+      3/11/12/14; leisure 0/50/287/834; day20 all 4 non-survival with
+      storehouse+workshop+≥3 crops; 0.574/0.617/0.630/0.618 ms/tick. Tests:
+      `tests/survival/island-life.test.ts` **66 tests / 7 groups**
+      (5+1+4+7+13+10+26; group 1 adds planned-island/regions/lots/trails/
+      local-resources test; group 7 adds planned village workshop+crop lot
+      test; group 2 asserts site spawn groups `[18,12,10,10]`; savedState
+      includes `layoutVersion` and rejects mismatches); survival suite 24
+      files / 326 tests; full suite 103 files / 1092 tests per `vitest list`
+      (final full parallel run passed 1092/1092); docs `docs/island-life.md`, `docs/survival-validation.md`,
+      `docs/deployment.md`, `docs/evolution-trace.md`, `docs/agent-mcp.md`,
+      `README.md`, `AGENTS.md`. Previous section 6.7 probe numbers are
+      historical (pre-planned-map); 6.8 numbers supersede them.
+
 ## Execution order
 
 1. Phase 1.1–1.5 (animal evolution core + lab) — then dashboard/observer (1.8)
@@ -728,6 +779,6 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 3. Phase 2.1–2.5 (economy, interiors, visitor interaction, hazards, LLM depth)
 4. Phase 3.1–3.6 (observability, RBAC, persistence, sharding, LOD, protocol)
 5. Phase 4.1–4.4 (town interactive client, MCP/bot, polish, Godot sync)
-6. Phase 6.1–6.7 (survival content) interleaved when independent
+6. Phase 6.1–6.8 (survival content) interleaved when independent
 7. Final audit: full test/typecheck/build/sdk check, docs/screenshots refresh, long-run
    default lab and soak run, release notes.

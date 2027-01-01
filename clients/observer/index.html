@@ -1628,13 +1628,14 @@
   var KIND_GROUP = {};
   GROUPS.forEach(function (g) { g.kinds.forEach(function (k) { KIND_GROUP[k] = g.id; }); });
 
-  var TILE_FALLBACK_BIOME = { 0: "water", 1: "sand", 2: "grass", 3: "forest", 4: "rock" };
+  var TILE_FALLBACK_BIOME = { 0: "water", 1: "sand", 2: "grass", 3: "forest", 4: "rock", 5: "path" };
   var BIOME_RGB = {
     water: [42, 95, 138],
     sand: [222, 200, 142],
     grass: [100, 160, 94],
     forest: [46, 110, 74],
-    rock: [130, 134, 142]
+    rock: [130, 134, 142],
+    path: [170, 132, 92]
   };
   var FLOOD_RGB = [58, 146, 206];
 
@@ -6039,6 +6040,7 @@
       [rgbCss(BIOME_RGB.grass), "草地"],
       [rgbCss(BIOME_RGB.forest), "森林"],
       [rgbCss(BIOME_RGB.rock), "岩石"],
+      [rgbCss(BIOME_RGB.path), "小径"],
       [rgbCss(FLOOD_RGB), "涨潮淹没"]
     ];
     entries.forEach(function (pair) {

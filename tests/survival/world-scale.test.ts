@@ -27,8 +27,8 @@ async function loadSurvival(env: EnvOverrides = {}): Promise<SurvivalModule> {
   return import("../../games/survival/index.js");
 }
 
-function tileCounts(map: IslandMap): [number, number, number, number, number] {
-  const counts: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+function tileCounts(map: IslandMap): [number, number, number, number, number, number] {
+  const counts: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
   for (const tile of map.tiles) counts[tile] += 1;
   return counts;
 }

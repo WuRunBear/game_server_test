@@ -67,7 +67,10 @@ import {
   getPortalSpawns,
   ISLET_MAP,
   ISLET_SPACE,
+  islandLifeExclusionTiles,
+  islandLifePlanForMap,
   planBoarSpawns,
+  planIslandLifeResourceSpawns,
   planRabbitSpawns,
   planResourceSpawns,
   playerSpawnPosition,
@@ -88,7 +91,11 @@ import {
   createInitialFactions,
   createInitialQuestLog,
 } from "./progression.js";
-import { ISLAND_LIFE_ENABLED, ISLAND_TOWN_ENABLED } from "./scenario-config.js";
+import {
+  ISLAND_LIFE_CONFIG,
+  ISLAND_LIFE_ENABLED,
+  ISLAND_TOWN_ENABLED,
+} from "./scenario-config.js";
 import {
   advanceIslandLifeOffline,
   buildIslandLifeContentPayload,
@@ -192,6 +199,12 @@ function spaceExclusionTiles(
   )) {
     excluded.add(key);
   }
+  if (ISLAND_LIFE_ENABLED && space === DEFAULT_SPACE) {
+    const plan = islandLifePlanForMap(ISLAND_LIFE_CONFIG.seed, map);
+    if (plan !== null) {
+      for (const key of islandLifeExclusionTiles(plan)) excluded.add(key);
+    }
+  }
   return excluded;
 }
 
@@ -203,7 +216,14 @@ function spawnInitialResources(
   excludeTiles: ReadonlySet<string>,
 ): Set<string> {
   const occupiedTiles = new Set<string>();
-  const spawns = planResourceSpawns(map, specs, { excludeTiles });
+  const lifePlan =
+    ISLAND_LIFE_ENABLED && space === DEFAULT_SPACE
+      ? islandLifePlanForMap(ISLAND_LIFE_CONFIG.seed, map)
+      : null;
+  const spawns =
+    lifePlan !== null
+      ? planIslandLifeResourceSpawns(lifePlan, specs, { excludeTiles })
+      : planResourceSpawns(map, specs, { excludeTiles });
   for (const spawn of spawns) {
     if (!isResourceKind(spawn.kind)) continue;
     const def = RESOURCE_DEFS[spawn.kind];

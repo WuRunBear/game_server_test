@@ -908,9 +908,14 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   when the scenario is disabled). The scenario main map uses
   `SURVIVAL_LIFE_SEED`/`SURVIVAL_LIFE_MAP_SIZE` and ignores `SURVIVAL_MAP_SEED`,
   while `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED` still control the islet
-  and portal scale/seed. It uses game id `survival-island-life` and its own
-  snapshot `gameState` (`{scenario, seed, mapSize, npcCount, worldScale,
-  isletSeed, isletWidth, isletHeight}`); mismatched config fails restore
+  and portal scale/seed. The island uses the planned generator
+  (`island-plan.ts`, `ISLAND_LIFE_LAYOUT_VERSION=2`): four zoned village sites
+  with `TILE_PATH` lanes/lots, connecting trails, highland/forest regions and
+  a freshwater lake/stream; old snapshots without the matching `layoutVersion`
+  are rejected on restore. It uses game id `survival-island-life` and its own
+  snapshot `gameState` (`{scenario, layoutVersion, seed, mapSize, npcCount,
+  worldScale, isletSeed, isletWidth, isletHeight}`); mismatched layout version
+  or config fails restore
   (`Island life snapshot config mismatch`), and restore strictly validates
   `LifeSettlements` (finite/nonnegative ints incl. `storehouses`,
   `storageCapacity`, `storageFood`, `storageWood`, `storageStone`, `workshops`,
@@ -994,34 +999,29 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   `dissolved` event + `settlementDissolved`; village/town require
   `litCampfires >= 1`; regression checks lit<1 for village/town, facility loss,
   and structures<=0 for settled stages; events plant/harvest/build
-  buildingKind). Default 2-day lab: 50/50 survivors, 0 deaths, this probe run
-  0.673/0.665/0.680/0.634 ms/tick for 2/5/10/20d, 3 camps, 50/0 members/
-  unaffiliated, 1 storehouse/0 workshops, storage total 0, 0 crops, 0 leisure,
-  1 refuel, 10/10 lit fires, 5 shelters, 635 entities, tasks active/created/
-  completed/expired 3/7/4/0; 5-day: 1 camp/1 village/1 town, 48/2, 3
-  storehouses/2 workshops, deposits 6/withdrawals 6/eat 0, storage total 8
-  (wood 7/stone 1), live crops 6/ready 4 (cumulative plant 6/harvest 5), 4
-  leisure, 48 refuels, 7/10 lit fires, 8 shelters, 662 entities, transitions
-  3/0/8/2/0, tasks 5/19/9/5; 10-day: 4 settlements (1 survival, 2 village, 1
-  town), 47/3, 4 storehouses/3 workshops, deposits 34/withdrawals 41/eat 5,
-  storage total 28 (food 1/wood 23/stone 4), live crops 12/ready 12
-  (cumulative plant 12/harvest 19), 42 leisure, 95 refuels, 4/12 lit fires, 15
-  shelters, 681 entities, transitions 4/0/13/6/0, tasks 4/36/15/17; 20-day:
-  5 settlements (3 camp, 1 village, 1 town), 50/0, 5 storehouses/5 workshops,
-  deposits 100/withdrawals 78/eat 65, storage total 11 (food 4/wood 3/stone 4),
-  live crops 18/ready 18 (cumulative plant 18/harvest 92), 355 leisure, 244
-  refuels, 11/16 lit fires, 19 shelters, 694 entities, 50/50 survivors, 0 NPC
-  deaths, transitions 5/0/21/13/0, tasks 1/77/43/33 (completedByKind
-  build_storehouse 3/build_workshop 5/stockpile_food 12/harvest_crops 14/
-  craft_tool 9); all day-20 settlements non-survival with storehouse/workshop/
-  crops ≥1 (`settlement-4` camp with workshop/crops, `settlement-5` town); the
-  day-10 `survival` settlement has 0 spatial members and retains 4 fires/2
-  shelters/1 storehouse/1 workshop/1 crop by design, recovering to camp 6 by
-  day 20; prior 10/20-day 47/50 with 3 starvation deaths were movement-trap
-  deaths fixed by A* nav + stuck detection + emergency eating; rabbits/boars
-  food-limited (104–107 / 42–52) below safety caps 110/55, wolves 8 by day 5
-  (7 by day 20), stone 92 by day 10 / 91 by day 20. Storage food is 0 at
-  2/5/10d and 4 at 20d because stored food is consumed; facility thresholds +
+  buildingKind). Default planned-map lab: 50/50 survivors, 0 deaths, this probe run
+  0.574/0.617/0.630/0.618 ms/tick for 2/5/10/20d, 4 settlements at every probe
+  (2d 2 camp+2 village, 50/0 members/unaffiliated, 2 storehouses/0 workshops,
+  storage total 0, 3 crops (1 ready), 0 leisure, 0 refuels, 14/14 lit fires,
+  11 shelters, 636 entities, tasks active/created/completed/expired 7/13/6/0;
+  5d 1 camp+2 village+1 town, 50/0, 4/3 storehouses/workshops, deposits
+  27/withdrawals 32/eat 10, storage total 25 (wood 23/stone 2), live crops
+  11/ready 5 (cumulative plant 11/harvest 29), 50 leisure, 53 refuels, 8/15
+  lit fires, 13 shelters, 673 entities, transitions 4/0/9/1/0, tasks
+  1/28/17/10; 10d 3 village+1 town, 50/0, 4/4, deposits 77/withdrawals 77/eat
+  51, storage total 12 (food 1/wood 4/stone 7), live crops 12/ready 8
+  (plant 12/harvest 64), 287 leisure, 134 refuels, 9/15 lit fires, 15
+  shelters, 676 entities, transitions 4/0/11/2/0, tasks 1/47/28/18; 20d 1
+  camp+1 village+2 towns, 50/0, 4/4, deposits 191/withdrawals 100/eat 170,
+  storage total 8 (food 3/wood 0/stone 5), live crops 14/ready 11 (plant
+  14/harvest 151), 834 leisure, 316 refuels, 8/15 lit fires, 18 shelters, 678
+  entities, 50/50 survivors, 0 NPC deaths, transitions 4/0/14/5/0, tasks
+  1/83/56/26 (completedByKind build_storehouse 4/build_workshop 3/
+  stockpile_food 23/harvest_crops 21/craft_tool 5)); all day-20 settlements
+  non-survival with storehouse/workshop/crops ≥1 (`settlement-1` camp,
+  `settlement-2`/`settlement-3` towns, `settlement-4` village); rabbits 104 /
+  boars 31–53 food-limited below safety caps 110/55, wolves 4/4/2/0;
+  stone recovered 0/73/153/167. Storage food is 0/0/1/3 because stored food is consumed; facility thresholds +
   preference tuning produce all three settled stages by day 5; stage thresholds
   are slice tuning
   for the low-pop/simple-structure vertical slice, not full town content. Use a

@@ -80,16 +80,24 @@ import {
   playerSpawnPosition,
   getPortalSpawns,
   getTraderSpawn,
+  islandLifeExclusionTiles,
+  islandLifePlanForMap,
+  ISLAND_LIFE_LAYOUT_VERSION,
+  settlementSiteForPoint,
   SURVIVAL_MAP,
   TILE_FOREST,
   TILE_GRASS,
+  TILE_PATH,
   TILE_ROCK,
   TILE_SAND,
   TILE_WATER,
   tileAt,
   tilesNearPositions,
   WORLD_SCALE,
+  type IslandLifePlan,
+  type IslandLifeSettlementSite,
   type IslandMap,
+  type LifeSettlementLotKind,
   type Vec2,
 } from "./map.js";
 import {
@@ -1147,8 +1155,124 @@ export function planIslandLifeNpcSpawns(
   const count = Math.max(0, Math.floor(npcCount));
   if (count === 0) return [];
   const seed = options.seed ?? ISLAND_LIFE_CONFIG.seed;
+  const plan = islandLifePlanForMap(seed, map);
+  if (plan !== null && plan.sites.length > 0) {
+    const planned = planNpcSpawnsOnSites(plan, count, seed, options.excludeTiles);
+    if (planned.length === count) {
+      return planned.map((position, index) => ({
+        index,
+        id: islandLifeNpcId(index),
+        name: islandLifeNpcName(index),
+        role: "settler" as const,
+        x: position.x,
+        y: position.y,
+      }));
+    }
+  }
+  return planNpcSpawnsFallback(map, count, seed, options.excludeTiles);
+}
+
+function plannedSiteNpcCounts(siteCount: number, count: number): number[] {
+  const weights =
+    siteCount >= 4
+      ? [0.36, 0.24, 0.2, 0.2]
+      : siteCount === 3
+        ? [0.4, 0.3, 0.3]
+        : siteCount === 2
+          ? [0.5, 0.5]
+          : [1];
+  const counts = new Array<number>(siteCount).fill(0);
+  let assigned = 0;
+  for (let i = 0; i < siteCount; i += 1) {
+    const weight = siteCount >= 4 && i < 4 ? weights[i]! : 1 / siteCount;
+    const value = Math.floor(count * weight);
+    counts[i] = value;
+    assigned += value;
+  }
+  let remaining = count - assigned;
+  for (let i = 0; remaining > 0; i = (i + 1) % siteCount) {
+    counts[i] = (counts[i] ?? 0) + 1;
+    remaining -= 1;
+  }
+  // When count is smaller than the number of sites, keep earlier sites filled.
+  if (count < siteCount) {
+    for (let i = 0; i < siteCount; i += 1) {
+      counts[i] = i < count ? 1 : 0;
+    }
+  }
+  return counts;
+}
+
+function plannedHomeSiteForAgentId(
+  plan: IslandLifePlan,
+  agentId: string,
+): IslandLifeSettlementSite | null {
+  const match = /^islander-(\d+)$/.exec(agentId);
+  if (!match) return null;
+  const numeric = Number(match[1]);
+  if (!Number.isSafeInteger(numeric) || numeric < 1) return null;
+  const index = numeric - 1;
+  const counts = plannedSiteNpcCounts(plan.sites.length, ISLAND_LIFE_CONFIG.npcCount);
+  let cursor = 0;
+  for (let siteIndex = 0; siteIndex < plan.sites.length; siteIndex += 1) {
+    const count = counts[siteIndex] ?? 0;
+    if (index >= cursor && index < cursor + count) return plan.sites[siteIndex]!;
+    cursor += count;
+  }
+  return plan.sites[Math.min(plan.sites.length - 1, Math.floor(index / Math.max(1, ISLAND_LIFE_CONFIG.npcCount / plan.sites.length)))] ?? null;
+}
+
+function planNpcSpawnsOnSites(
+  plan: IslandLifePlan,
+  count: number,
+  seed: number,
+  excludeTiles: ReadonlySet<string> | undefined,
+): Vec2[] {
+  const excluded = excludeTiles ?? new Set<string>();
+  const result: Vec2[] = [];
+  const used = new Set<string>();
+  const desired = plannedSiteNpcCounts(plan.sites.length, count);
+  for (let siteIndex = 0; siteIndex < plan.sites.length; siteIndex += 1) {
+    const site = plan.sites[siteIndex]!;
+    const wanted = desired[siteIndex] ?? 0;
+    if (wanted <= 0) continue;
+    const candidates: Vec2[] = [];
+    for (const position of site.spawnTiles) {
+      const key = `${Math.floor(position.x)},${Math.floor(position.y)}`;
+      if (used.has(key) || excluded.has(key)) continue;
+      candidates.push({ x: position.x, y: position.y });
+    }
+    const rng = mulberry32(hash32(seed, NPC_SEED_SALT, site.index + 1, count));
+    shuffleInPlace(candidates, rng);
+    const take = Math.min(wanted, candidates.length);
+    for (let i = 0; i < take; i += 1) {
+      const position = candidates[i]!;
+      const key = `${Math.floor(position.x)},${Math.floor(position.y)}`;
+      used.add(key);
+      result.push(position);
+    }
+  }
+  if (result.length >= count) return result.slice(0, count);
+  // Fallback fill from any safe interior land tiles if a site pool shrank.
+  const fillNeeded = count - result.length;
+  if (fillNeeded > 0) {
+    const excludedWithUsed = new Set<string>(excludeTiles ?? []);
+    for (const key of used) excludedWithUsed.add(key);
+    const fallback = planNpcSpawnsFallback(plan.map, fillNeeded, seed, excludedWithUsed);
+    for (const spawn of fallback) result.push({ x: spawn.x, y: spawn.y });
+  }
+  return result;
+}
+
+function planNpcSpawnsFallback(
+  map: IslandMap,
+  count: number,
+  seed: number,
+  excludeTiles: ReadonlySet<string> | undefined,
+): IslandLifeNpcSpawn[] {
+  if (count <= 0) return [];
   const rng = mulberry32(hash32(seed, NPC_SEED_SALT, count));
-  const excluded = new Set<string>(options.excludeTiles ?? []);
+  const excluded = new Set<string>(excludeTiles ?? []);
   const spawn = playerSpawnPosition(map, 0);
   const trader = getTraderSpawn();
   for (const key of tilesNearPositions(
@@ -1309,6 +1433,7 @@ function buildLifeCellMapData(map: IslandMap, seed: number): LifeCellMapData {
     new Uint16Array(totalCells),
     new Uint16Array(totalCells),
     new Uint16Array(totalCells),
+    new Uint16Array(totalCells),
   ];
   for (let ty = 0; ty < map.height; ty += 1) {
     const cy = clamp(Math.floor((ty / map.height) * size), 0, size - 1);
@@ -1333,9 +1458,10 @@ function buildLifeCellMapData(map: IslandMap, seed: number): LifeCellMapData {
     const forest = (biomeCounts[TILE_FOREST]![cell] ?? 0) / total;
     const rock = (biomeCounts[TILE_ROCK]![cell] ?? 0) / total;
     const sand = (biomeCounts[TILE_SAND]![cell] ?? 0) / total;
+    const path = (biomeCounts[TILE_PATH]![cell] ?? 0) / total;
     rockFrac[cell] = rock;
     if (water > 0) continue;
-    const base = grass * 75 + forest * 65 + rock * 22 + sand * 12;
+    const base = grass * 75 + forest * 65 + rock * 22 + sand * 12 + path * 18;
     const jitter = 0.85 + (hash32(seed, cell, 0xec01) / 4294967296) * 0.3;
     grassCap[cell] = Math.round(clamp(base * jitter, 0, 100) * 10) / 10;
   }
@@ -2195,6 +2321,11 @@ export function spawnIslandLifeWorld(world: World): void {
     }
   }
 
+  const plan = islandLifePlanForMap(seed, map);
+  const wolfExclude = new Set(occupiedTiles);
+  if (plan !== null) {
+    for (const key of islandLifeExclusionTiles(plan)) wolfExclude.add(key);
+  }
   // Spawn a few wolves (persistent LifeCreature, no nightly respawn).
   const wolfPositions = planWolfSpawns(
     map,
@@ -2203,7 +2334,7 @@ export function spawnIslandLifeWorld(world: World): void {
     hash32(seed, WOLF_SEED_SALT),
     {
       minPlayerDistance: Math.max(8, Math.min(map.width, map.height) * 0.12),
-      excludeTiles: occupiedTiles,
+      excludeTiles: wolfExclude,
     },
   );
   for (let i = 0; i < wolfPositions.length; i += 1) {
@@ -2276,6 +2407,7 @@ export function spawnIslandLifeWorld(world: World): void {
 
 export interface IslandLifeSnapshotState {
   scenario: typeof ISLAND_LIFE_SCENARIO;
+  layoutVersion: number;
   seed: number;
   mapSize: number;
   npcCount: number;
@@ -2289,6 +2421,7 @@ export function saveIslandLifeState(): IslandLifeSnapshotState {
   const config: IslandLifeConfig = ISLAND_LIFE_CONFIG;
   return {
     scenario: ISLAND_LIFE_SCENARIO,
+    layoutVersion: ISLAND_LIFE_LAYOUT_VERSION,
     seed: config.seed,
     mapSize: config.mapSize,
     npcCount: config.npcCount,
@@ -2648,6 +2781,7 @@ export function restoreIslandLifeState(world: World, state: unknown): void {
   }
   const config = ISLAND_LIFE_CONFIG;
   if (
+    state.layoutVersion !== ISLAND_LIFE_LAYOUT_VERSION ||
     state.seed !== config.seed ||
     state.mapSize !== config.mapSize ||
     state.npcCount !== config.npcCount ||
@@ -2658,6 +2792,7 @@ export function restoreIslandLifeState(world: World, state: unknown): void {
   ) {
     throw new Error(
       `Island life snapshot config mismatch: snapshot ${JSON.stringify({
+        layoutVersion: state.layoutVersion,
         seed: state.seed,
         mapSize: state.mapSize,
         npcCount: state.npcCount,
@@ -2666,6 +2801,7 @@ export function restoreIslandLifeState(world: World, state: unknown): void {
         isletWidth: state.isletWidth,
         isletHeight: state.isletHeight,
       })} does not match current ${JSON.stringify({
+        layoutVersion: ISLAND_LIFE_LAYOUT_VERSION,
         seed: config.seed,
         mapSize: config.mapSize,
         npcCount: config.npcCount,
@@ -6193,6 +6329,106 @@ function isBuildSiteBlocked(world: World, x: number, y: number): boolean {
   return false;
 }
 
+function choosePlannedSiteForRuntime(
+  runtime: LifeRuntime,
+  x: number,
+  y: number,
+  maxDistance: number,
+): { plan: IslandLifePlan; site: IslandLifeSettlementSite } | null {
+  const plan = islandLifePlanForMap(ISLAND_LIFE_CONFIG.seed, runtime.map);
+  if (plan === null) return null;
+  const site = settlementSiteForPoint(plan, x, y, maxDistance);
+  return site === null ? null : { plan, site };
+}
+
+function plannedBuildLotFor(
+  world: World,
+  runtime: LifeRuntime,
+  holderEid: EntityId,
+  lotKind: LifeSettlementLotKind | null,
+  settlementCenter: Vec2 | null,
+  x: number,
+  y: number,
+  homeSite: IslandLifeSettlementSite | null = null,
+): { x: number; y: number; key: string; lotKind: LifeSettlementLotKind } | null {
+  if (lotKind === null) return null;
+  const plan = islandLifePlanForMap(ISLAND_LIFE_CONFIG.seed, runtime.map);
+  if (plan === null) return null;
+  const site =
+    settlementCenter !== null
+      ? settlementSiteForPoint(
+          plan,
+          settlementCenter.x,
+          settlementCenter.y,
+          plan.sites[0]?.lookupRadius ?? 10,
+        )
+      : (homeSite ??
+        settlementSiteForPoint(plan, x, y, (plan.sites[0]?.radius ?? 10) + 1.5));
+  if (site === null) return null;
+  for (const lot of site.lots) {
+    if (lot.kind !== lotKind) continue;
+    const key = `${lot.tx},${lot.ty}`;
+    const reserved = runtime.siteReservations.get(key);
+    if (reserved !== undefined && reserved !== holderEid) continue;
+    if (hasNearbySiteReservation(runtime, holderEid, lot.x, lot.y, 2)) continue;
+    if (isBuildSiteBlocked(world, lot.x, lot.y)) continue;
+    runtime.siteReservations.set(key, holderEid);
+    return { x: lot.x, y: lot.y, key, lotKind };
+  }
+  // Planned lots are all busy: overflow inside the same village clearing
+  // instead of scattering structures around the NPC's current position.
+  const overflow = plannedOverflowSite(
+    world,
+    runtime,
+    holderEid,
+    site,
+    lotKind === "crop" ? 1.05 : 2,
+  );
+  if (overflow !== null) return { ...overflow, lotKind };
+  return null;
+}
+
+function plannedOverflowSite(
+  world: World,
+  runtime: LifeRuntime,
+  holderEid: EntityId,
+  site: IslandLifeSettlementSite,
+  spacing: number,
+): { x: number; y: number; key: string } | null {
+  const map = runtime.map;
+  const limit = Math.ceil(site.radius) + 1;
+  const candidates: Array<{ x: number; y: number; angle: number; dist: number }> = [];
+  for (let dy = -limit; dy <= limit; dy += 1) {
+    for (let dx = -limit; dx <= limit; dx += 1) {
+      const tx = site.tx + dx;
+      const ty = site.ty + dy;
+      if (tx < 1 || ty < 1 || tx >= map.width - 1 || ty >= map.height - 1) continue;
+      const tile = tileAt(map, tx, ty);
+      if (tile !== TILE_GRASS) continue;
+      if (isTideFloodableTile(tx, ty, tile)) continue;
+      const x = tx + 0.5;
+      const y = ty + 0.5;
+      const dist = Math.hypot(x - site.x, y - site.y);
+      if (dist < LIFE_SETTLEMENT_CENTER_CLEAR_RADIUS) continue;
+      if (dist > site.radius - 0.25) continue;
+      if (!isPositionSafeFromTide(map, x, y, PLAYER_RADIUS)) continue;
+      const key = `${tx},${ty}`;
+      const reserved = runtime.siteReservations.get(key);
+      if (reserved !== undefined && reserved !== holderEid) continue;
+      if (hasNearbySiteReservation(runtime, holderEid, x, y, spacing)) continue;
+      candidates.push({ x, y, angle: Math.atan2(y - site.y, x - site.x), dist });
+    }
+  }
+  candidates.sort((a, b) => a.angle - b.angle || a.dist - b.dist || a.y - b.y || a.x - b.x);
+  for (const candidate of candidates) {
+    if (isBuildSiteBlocked(world, candidate.x, candidate.y)) continue;
+    const key = `${Math.floor(candidate.x)},${Math.floor(candidate.y)}`;
+    runtime.siteReservations.set(key, holderEid);
+    return { x: candidate.x, y: candidate.y, key };
+  }
+  return null;
+}
+
 function chooseBuildSite(
   world: World,
   runtime: LifeRuntime,
@@ -6200,7 +6436,20 @@ function chooseBuildSite(
   x: number,
   y: number,
   settlementCenter: Vec2 | null = null,
+  lotKind: LifeSettlementLotKind | null = null,
+  homeSite: IslandLifeSettlementSite | null = null,
 ): { x: number; y: number; key: string } | null {
+  const planned = plannedBuildLotFor(
+    world,
+    runtime,
+    holderEid,
+    lotKind,
+    settlementCenter,
+    x,
+    y,
+    homeSite,
+  );
+  if (planned !== null) return { x: planned.x, y: planned.y, key: planned.key };
   const map = runtime.map;
   const candidates: Array<{ x: number; y: number; d2: number }> = [];
   if (settlementCenter !== null) {
@@ -6283,6 +6532,88 @@ function isCropSiteBlocked(world: World, x: number, y: number): boolean {
   return false;
 }
 
+function plannedCropLotFor(
+  world: World,
+  runtime: LifeRuntime,
+  holderEid: EntityId,
+  settlement: LifeSettlement,
+  centers: readonly LifeSettlementCropCenter[],
+): { x: number; y: number; key: string } | null {
+  const plan = islandLifePlanForMap(ISLAND_LIFE_CONFIG.seed, runtime.map);
+  if (plan === null) return null;
+  const site = settlementSiteForPoint(
+    plan,
+    settlement.x,
+    settlement.y,
+    plan.sites[0]?.lookupRadius ?? 10,
+  );
+  if (site === null) return null;
+  for (const lot of site.lots) {
+    if (lot.kind !== "crop") continue;
+    const key = `${lot.tx},${lot.ty}`;
+    const reserved = runtime.siteReservations.get(key);
+    if (reserved !== undefined && reserved !== holderEid) continue;
+    if (hasNearbySiteReservation(runtime, holderEid, lot.x, lot.y, 1.05)) continue;
+    if (settlementCropOwnerId(centers, lot.x, lot.y) !== settlement.id) continue;
+    if (isCropSiteBlocked(world, lot.x, lot.y)) continue;
+    runtime.siteReservations.set(key, holderEid);
+    return { x: lot.x, y: lot.y, key };
+  }
+  const overflow = plannedOverflowCrop(
+    world,
+    runtime,
+    holderEid,
+    site,
+    settlement,
+    centers,
+  );
+  if (overflow !== null) return overflow;
+  return null;
+}
+
+function plannedOverflowCrop(
+  world: World,
+  runtime: LifeRuntime,
+  holderEid: EntityId,
+  site: IslandLifeSettlementSite,
+  settlement: LifeSettlement,
+  centers: readonly LifeSettlementCropCenter[],
+): { x: number; y: number; key: string } | null {
+  const map = runtime.map;
+  const limit = Math.ceil(site.radius) + 1;
+  const candidates: Array<{ x: number; y: number; angle: number; dist: number }> = [];
+  for (let dy = -limit; dy <= limit; dy += 1) {
+    for (let dx = -limit; dx <= limit; dx += 1) {
+      const tx = site.tx + dx;
+      const ty = site.ty + dy;
+      if (tx < 1 || ty < 1 || tx >= map.width - 1 || ty >= map.height - 1) continue;
+      const tile = tileAt(map, tx, ty);
+      if (tile !== TILE_GRASS) continue;
+      if (isTideFloodableTile(tx, ty, tile)) continue;
+      const x = tx + 0.5;
+      const y = ty + 0.5;
+      const dist = Math.hypot(x - site.x, y - site.y);
+      if (dist < LIFE_SETTLEMENT_CENTER_CLEAR_RADIUS) continue;
+      if (dist > site.radius - 0.25) continue;
+      if (!isPositionSafeFromTide(map, x, y, PLAYER_RADIUS)) continue;
+      if (settlementCropOwnerId(centers, x, y) !== settlement.id) continue;
+      const key = `${tx},${ty}`;
+      const reserved = runtime.siteReservations.get(key);
+      if (reserved !== undefined && reserved !== holderEid) continue;
+      if (hasNearbySiteReservation(runtime, holderEid, x, y, 1.05)) continue;
+      candidates.push({ x, y, angle: Math.atan2(y - site.y, x - site.x), dist });
+    }
+  }
+  candidates.sort((a, b) => a.angle - b.angle || a.dist - b.dist || a.y - b.y || a.x - b.x);
+  for (const candidate of candidates) {
+    if (isCropSiteBlocked(world, candidate.x, candidate.y)) continue;
+    const key = `${Math.floor(candidate.x)},${Math.floor(candidate.y)}`;
+    runtime.siteReservations.set(key, holderEid);
+    return { x: candidate.x, y: candidate.y, key };
+  }
+  return null;
+}
+
 /** Deterministic crop plot in a safe ring near the settlement center. */
 function chooseCropSite(
   world: World,
@@ -6292,6 +6623,14 @@ function chooseCropSite(
   centers: readonly LifeSettlementCropCenter[],
 ): { x: number; y: number; key: string } | null {
   const map = runtime.map;
+  const planned = plannedCropLotFor(
+    world,
+    runtime,
+    holderEid,
+    settlement,
+    centers,
+  );
+  if (planned !== null) return planned;
   const candidates: Array<{ x: number; y: number; d2: number }> = [];
   const center: Vec2 = { x: settlement.x, y: settlement.y };
   const baseTx = Math.floor(center.x);
@@ -8376,6 +8715,18 @@ function handleBuild(
       const settlement = getPersistedSettlement(world, runtime, agent.settlementId);
       if (settlement) ringCenter = { x: settlement.x, y: settlement.y };
     }
+    const lotKind: LifeSettlementLotKind = isStorehouse
+      ? "storehouse"
+      : isWorkshop
+        ? "workshop"
+        : isShelter
+          ? "shelter"
+          : "campfire";
+    let homeSite: IslandLifeSettlementSite | null = null;
+    if (ringCenter === null) {
+      const plan = islandLifePlanForMap(ISLAND_LIFE_CONFIG.seed, runtime.map);
+      if (plan !== null) homeSite = plannedHomeSiteForAgentId(plan, state.id);
+    }
     const site = chooseBuildSite(
       world,
       runtime,
@@ -8383,6 +8734,8 @@ function handleBuild(
       transform.x,
       transform.y,
       ringCenter,
+      lotKind,
+      homeSite,
     );
     if (!site) return "failed";
     state.targetX = site.x;

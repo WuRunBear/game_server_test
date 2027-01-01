@@ -85,6 +85,7 @@ const LEGACY_SYMBOL_BY_BIOME_ID: Readonly<Record<number, string>> = {
   2: ",",
   3: "T",
   4: "^",
+  5: "=",
 };
 
 /**
@@ -98,6 +99,7 @@ const SYMBOL_BY_BIOME_NAME: Readonly<Record<string, string>> = {
   grass: ",",
   forest: "T",
   rock: "^",
+  path: "=",
   road: "=",
   plaza: "+",
   farmland: "f",

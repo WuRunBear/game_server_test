@@ -214,7 +214,8 @@ region explicitly (for example `space: "default"` while on the islet).
   | unknown | `?` | other |
 
   Survival Island's biomes use the same names (`water ~`, `sand .`, `grass ,`,
-  `forest T`, `rock ^`). If a biome name is unavailable, legacy tile ids 0..4
+  `forest T`, `rock ^`), plus `path =` for island-life planned lanes/lots and
+  trails (`TILE_PATH=5`). If a biome name is unavailable, legacy tile ids 0..5
   fall back to the Survival Island symbols above; unknown/custom ids use `?`.
 
   `legend` maps each used symbol to `map.biomes[String(tileId)]` when present,

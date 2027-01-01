@@ -129,14 +129,15 @@ entries. The recorder then writes `meta.gameId: "survival-island-town"` or
 `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED`), while the JSONL record fields
 and schema stay identical to default survival; the default 2-day island-town
 lab completes 42 buildings at tick 1900 and the default 2-day island-life lab
-keeps 50/50 islanders (0 deaths, this probe run 0.673/0.665/0.680/0.634
-ms/tick for 2/5/10/20d, 3 settlements all camp, transitions founded 3 /
-merged 0 / advanced 3 / regressed 0 / dissolved 0, tasks created/completed/
-expired/active 7/4/0/3; 5-, 10- and 20-day default probes also keep 50/50
-survivors with 0 NPC deaths: 5d 1 camp/1 village/1 town (transitions
-3/0/8/2/0), 10d 1 survival/2 village/1 town (4/0/13/6/0), 20d 3 camps/1
-village/1 town (5/0/21/13/0), and rabbits/boars stay food-limited below
-caps; storage/settlement/LifeTasks fields and task events are not traced)
+keeps 50/50 islanders (0 deaths, this probe run 0.574/0.617/0.630/0.618
+ms/tick for 2/5/10/20d, 4 planned settlements at every probe, transitions
+4/0/6/0/0, 4/0/9/1/0, 4/0/11/2/0, 4/0/14/5/0, tasks created/completed/expired/
+active 13/6/0/7, 28/17/10/1, 47/28/18/1, 83/56/26/1; stage distributions 2d
+2 camp+2 village, 5d 1 camp+2 village+1 town, 10d 3 village+1 town, 20d 1
+camp+1 village+2 towns; rabbits 104 / boars 31–53 stay food-limited below
+caps, wolves 4/4/2/0; island-life map payload adds `"5": "path"` for planned
+lane/lot/trail tiles and the observer renders it as 小径; storage/settlement/
+LifeTasks fields and task events are not traced)
 with the unchanged schema.
 
 Then start the observer server and open the live dashboard:
@@ -241,7 +242,7 @@ samples at ticks `0, 120, 240, ..., 1200`.
 | `sampleEveryTicks` | integer | Effective `--sample-every` / `TRACE_SAMPLE_EVERY` interval. |
 | `recordedAt` | number | Wall-clock timestamp in epoch milliseconds (`Date.now()`). Not deterministic. |
 | `days` / `players` | integer | Planned simulation length and bot count in the lab; `0` for live server traces (open-ended, unknown at startup). |
-| `spaces` | object | Map payload per space id in `SPACE_IDS` (`default`, `islet`), keyed by space id; each value is `buildMapPayload(space)` from `games/survival/map.ts` (`space`, `name`, `width`, `height` row-major `tiles`, `biomes`, and sorted `floodable` tile indices). Default survival: `主岛` 64×64 + `副岛` 32×32. Island-town scenario: `希望岛` 128×128 by default (scenario `SURVIVAL_TOWN_MAP_SIZE`) + `副岛` 32×32. Island-life scenario: `希望岛` 128×128 by default (scenario `SURVIVAL_LIFE_MAP_SIZE`) + `副岛` 32×32. |
+| `spaces` | object | Map payload per space id in `SPACE_IDS` (`default`, `islet`), keyed by space id; each value is `buildMapPayload(space)` from `games/survival/map.ts` (`space`, `name`, `width`, `height` row-major `tiles`, `biomes`, and sorted `floodable` tile indices). Default survival: `主岛` 64×64 + `副岛` 32×32. Island-town scenario: `希望岛` 128×128 by default (scenario `SURVIVAL_TOWN_MAP_SIZE`) + `副岛` 32×32. Island-life scenario: planned `希望岛` 128×128 by default (scenario `SURVIVAL_LIFE_MAP_SIZE`; `island-plan.ts`) + `副岛` 32×32; its `biomes` adds `"5": "path"` for planned village lanes/lots and connecting trails when path tiles are present (schema otherwise unchanged; observer renders `path` as 小径). |
 
 ## `sample` line
 
@@ -771,7 +772,7 @@ the same playback/live controls:
 
 1. Fetch or load the `.jsonl` text and parse line by line.
 2. **Survival meta:** read `spaces` from line 1 (`type:"meta"`): render each
-   space from `tiles`/`biomes`, highlight `floodable` sand tiles during
+   space from `tiles`/`biomes` (island-life path tiles render as 小径), highlight `floodable` sand tiles during
    `tide:"high"`, and use `tickRate`, `ticksPerDay`, `sampleEveryTicks`, `days`
    and `players` for timeline controls and titles. Map payloads are sent once,
    in meta only.

@@ -226,9 +226,10 @@ describe("island-life activation, configuration and components", () => {
     expect(S.MAP_HEIGHT).toBe(96);
     expect(S.MAP_SEED).toBe(12345);
     expect(S.SURVIVAL_MAP).toEqual(S.generateIslandLifeMap(12345, 96));
-    expect(S.SURVIVAL_MAP).toEqual(S.generateIslandTownMap(12345, 96));
+    expect(S.SURVIVAL_MAP).not.toEqual(S.generateIslandTownMap(12345, 96));
     const payload = S.buildMapPayload(S.DEFAULT_SPACE);
     expect(payload).toMatchObject({ space: "default", name: "希望岛", width: 96, height: 96 });
+    expect(payload.biomes["5"]).toBe("path");
     expect(S.SURVIVAL_MAP.tiles).toHaveLength(96 * 96);
 
     const content = S.buildIslandLifeContentPayload();
@@ -282,6 +283,111 @@ describe("island-life activation, configuration and components", () => {
     const defaultContent = S.buildContentPayload();
     expect("scenario" in defaultContent).toBe(false);
     expect("life" in defaultContent).toBe(false);
+  });
+
+  it("generates a deterministic planned island with regions, freshwater, trails and zoned village sites", async () => {
+    const S = await loadLife();
+    const plan = S.getIslandLifePlan(S.ISLAND_LIFE_CONFIG.seed, S.ISLAND_LIFE_CONFIG.mapSize);
+    expect(plan.version).toBe(S.ISLAND_LIFE_LAYOUT_VERSION);
+    expect(plan.map).toBe(S.SURVIVAL_MAP);
+    expect(plan.sites).toHaveLength(4);
+    expect(plan.pathTiles.length).toBeGreaterThan(150);
+    const regions = new Map(plan.regions.map((region) => [region.name, region]));
+    expect(regions.get("freshwater")?.tileCount).toBeGreaterThan(40);
+    expect(regions.get("freshwater")?.label).toBe("淡水");
+    expect(regions.get("beach")?.tileCount).toBeGreaterThan(500);
+    expect(regions.get("forest")?.tileCount).toBeGreaterThan(500);
+    expect(regions.get("highland")?.tileCount).toBeGreaterThan(80);
+    expect(regions.get("village")?.tileCount).toBeGreaterThan(800);
+    expect(regions.get("trail")?.tileCount).toBeGreaterThan(20);
+    for (const region of plan.regions) {
+      expect(region.tileCount).toBeGreaterThan(0);
+      expect(region.centroid.x).toBeGreaterThanOrEqual(0);
+      expect(region.centroid.y).toBeGreaterThanOrEqual(0);
+      expect(region.bounds.maxX).toBeGreaterThanOrEqual(region.bounds.minX);
+      expect(region.bounds.maxY).toBeGreaterThanOrEqual(region.bounds.minY);
+    }
+    const width = plan.size;
+    const kindCounts = new Map<string, number>();
+    const allLotTiles = new Set<number>();
+    for (const site of plan.sites) {
+      const center = S.tileAt(plan.map, site.tx, site.ty);
+      expect(center).toBe(S.TILE_PATH);
+      expect(site.spawnTiles.length).toBeGreaterThan(40);
+      let siteLots = 0;
+      for (const lot of site.lots) {
+        siteLots += 1;
+        expect(S.tileAt(plan.map, lot.tx, lot.ty)).toBe(S.TILE_PATH);
+        expect(S.isPositionSafeFromTide(plan.map, lot.x, lot.y, S.PLAYER_RADIUS)).toBe(true);
+        expect(Math.hypot(lot.x - site.x, lot.y - site.y)).toBeLessThanOrEqual(site.radius);
+        const idx = lot.ty * width + lot.tx;
+        expect(allLotTiles.has(idx)).toBe(false);
+        allLotTiles.add(idx);
+        kindCounts.set(site.id + ":" + lot.kind, (kindCounts.get(site.id + ":" + lot.kind) ?? 0) + 1);
+      }
+      expect(siteLots).toBe(24);
+      expect(kindCounts.get(site.id + ":campfire")).toBe(4);
+      expect(kindCounts.get(site.id + ":storehouse")).toBe(1);
+      expect(kindCounts.get(site.id + ":workshop")).toBe(1);
+      expect(kindCounts.get(site.id + ":shelter")).toBeGreaterThanOrEqual(6);
+      expect(kindCounts.get(site.id + ":crop")).toBeGreaterThanOrEqual(3);
+      for (const spawn of site.spawnTiles) {
+        const tx = Math.floor(spawn.x);
+        const ty = Math.floor(spawn.y);
+        expect(S.tileAt(plan.map, tx, ty)).toBe(S.TILE_GRASS);
+        expect(S.isPositionSafeFromTide(plan.map, spawn.x, spawn.y, S.PLAYER_RADIUS)).toBe(true);
+      }
+    }
+    for (let i = 0; i < plan.sites.length; i += 1) {
+      for (let j = i + 1; j < plan.sites.length; j += 1) {
+        const a = plan.sites[i]!;
+        const b = plan.sites[j]!;
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.radius + b.radius);
+      }
+    }
+    // Every site's plaza is connected to the central plaza through path tiles.
+    const pathSet = new Set(plan.pathTiles);
+    const centerIdx = Math.floor(plan.size / 2) * width + Math.floor(plan.size / 2);
+    expect(pathSet.has(centerIdx)).toBe(true);
+    const seen = new Set<number>([centerIdx]);
+    const queue = [centerIdx];
+    for (let head = 0; head < queue.length; head += 1) {
+      const idx = queue[head]!;
+      const tx = idx % width;
+      const ty = Math.floor(idx / width);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = tx + dx;
+        const ny = ty + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= plan.size) continue;
+        const next = ny * width + nx;
+        if (seen.has(next) || !pathSet.has(next)) continue;
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+    for (const site of plan.sites) {
+      expect(seen.has(site.ty * width + site.tx)).toBe(true);
+    }
+    // Same seed/size reproduces identical geometry and metadata.
+    const again = S.getIslandLifePlan(S.ISLAND_LIFE_CONFIG.seed, S.ISLAND_LIFE_CONFIG.mapSize);
+    expect(again.sites).toEqual(plan.sites);
+    expect(again.regions).toEqual(plan.regions);
+    expect(again.map.tiles).toEqual(plan.map.tiles);
+    // Initial resources include planned local quotas near every village.
+    const world = makeServer(S, "life-plan-resources").world;
+    for (const site of plan.sites) {
+      const near: Record<string, number> = {};
+      for (const eid of world.query(S.ResourceNode)) {
+        const t = world.getTransform(eid)!;
+        if (Math.hypot(t.x - site.x, t.y - site.y) <= site.radius + 12) {
+          const kind = world.getKind(eid)!;
+          near[kind] = (near[kind] ?? 0) + 1;
+        }
+      }
+      expect(near.stone ?? 0).toBeGreaterThanOrEqual(1);
+      expect(near.tree ?? 0).toBeGreaterThanOrEqual(1);
+      expect(near.berry_bush ?? 0).toBeGreaterThanOrEqual(1);
+    }
   });
 
   it("keeps island-town working and rejects invalid scenario/life env values", async () => {
@@ -459,8 +565,18 @@ describe("island-life world spawn and local ecology initialization", () => {
       ids.add(agent.id);
       names.add(agent.name);
     }
-    // Random spawns are spread across the island, not clustered at a town center.
+    // Planned spawns are spread across the island's villages, not clustered
+    // at a single town center.
     expect(maxCenterDistance).toBeGreaterThan(30);
+    const plan = S.getIslandLifePlan(S.ISLAND_LIFE_CONFIG.seed, S.ISLAND_LIFE_CONFIG.mapSize);
+    expect(
+      plan.sites.map((site) =>
+        worldA.query(S.LifeAgent).filter((eid) => {
+          const t = worldA.getTransform(eid)!;
+          return Math.hypot(t.x - site.x, t.y - site.y) <= site.radius;
+        }).length,
+      ),
+    ).toEqual([18, 12, 10, 10]);
 
     // Initial resources and animals.
     const resourceCounts: Record<string, number> = {};
@@ -1173,6 +1289,7 @@ describe("island-life simulation behavior", () => {
     const baseState = game.saveState?.(serverA.world) as Record<string, unknown>;
     expect(baseState).toEqual({
       scenario: "island-life",
+      layoutVersion: S.ISLAND_LIFE_LAYOUT_VERSION,
       seed: 777,
       mapSize: 64,
       npcCount: 12,
@@ -1183,6 +1300,7 @@ describe("island-life simulation behavior", () => {
     });
     for (const bad of [
       { ...baseState, scenario: "island-town" },
+      { ...baseState, layoutVersion: S.ISLAND_LIFE_LAYOUT_VERSION - 1 },
       { ...baseState, seed: 778 },
       { ...baseState, mapSize: 96 },
       { ...baseState, npcCount: 13 },
@@ -1472,7 +1590,7 @@ describe("island-life simulation behavior", () => {
     expect(result.events.speech).toBeGreaterThan(0);
     expect(result.events.lifeEvents).toBeGreaterThan(0);
     expect(result.settlements.count).toBeGreaterThanOrEqual(1);
-    expect(result.settlements.count).toBeLessThanOrEqual(3);
+    expect(result.settlements.count).toBeLessThanOrEqual(4);
     expect(
       (result.settlements.byStage.camp ?? 0) +
         (result.settlements.byStage.village ?? 0) +
@@ -4390,6 +4508,61 @@ describe("island-life village facilities, shared storage and farming", () => {
     });
     expect(stats.structures.storehouses).toBe(1);
     expect(JSON.parse(JSON.stringify(stats))).toEqual(stats);
+  });
+
+  it("places planned workshop and crop builds on the village site's zoned lots", async () => {
+    const S = await loadLife({
+      SURVIVAL_LIFE_MAP_SIZE: "64",
+      SURVIVAL_LIFE_NPC_COUNT: "6",
+      SURVIVAL_LIFE_SEED: "6060",
+    });
+    const plan = S.getIslandLifePlan(S.ISLAND_LIFE_CONFIG.seed, S.ISLAND_LIFE_CONFIG.mapSize);
+    const site = plan.sites[0]!;
+    const spot = { x: site.x, y: site.y };
+    const server = makeServer(S, "life-planned-lots");
+    const world = server.world;
+    const npcs = placeNpcsNear(S, world, spot);
+    createFire(S, world, spot.x + 1.2, spot.y);
+    createFire(S, world, spot.x, spot.y + 2.4);
+    createShelter(S, world, spot.x - 1.2, spot.y, 12);
+    createStorehouse(S, world, spot.x, spot.y - 2.2);
+    const bush = world
+      .query(S.ResourceNode)
+      .find((eid) => world.getKind(eid) === "berry_bush")!;
+    world.updateTransform(bush, { x: spot.x + 0.8, y: spot.y - 0.8 });
+    world.setComponent(bush, S.ResourceNode, { remaining: 5, respawnAtTick: 0 });
+    setSettlements(S, world, [
+      makeSettlement(S, "settlement-1", spot.x, spot.y, {
+        stage: "village",
+        members: 6,
+        campfires: 2,
+        litCampfires: 2,
+        storehouses: 1,
+        storageCapacity: 60,
+      }),
+    ]);
+    assignSettlement(S, world, npcs, "settlement-1", "village");
+    let steps = 0;
+    while (
+      (world.findByKind("workshop").length === 0 || world.findByKind("crop").length === 0) &&
+      steps < 4000
+    ) {
+      server.step();
+      steps += 1;
+    }
+    expect(world.findByKind("workshop")).toHaveLength(1);
+    expect(world.findByKind("crop").length).toBeGreaterThanOrEqual(1);
+    const workshopLot = site.lots.find((lot) => lot.kind === "workshop")!;
+    const workshopTransform = world.getTransform(world.findByKind("workshop")[0]!)!;
+    expect(workshopTransform.x).toBeCloseTo(workshopLot.x, 5);
+    expect(workshopTransform.y).toBeCloseTo(workshopLot.y, 5);
+    const cropLots = new Set(
+      site.lots.filter((lot) => lot.kind === "crop").map((lot) => `${lot.x},${lot.y}`),
+    );
+    for (const cropEid of world.findByKind("crop")) {
+      const transform = world.getTransform(cropEid)!;
+      expect(cropLots.has(`${transform.x},${transform.y}`)).toBe(true);
+    }
   });
 
   it("gates workshops/farms to village+ and builds workshop + plants crops from zero", async () => {
