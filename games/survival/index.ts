@@ -88,7 +88,16 @@ import {
   createInitialFactions,
   createInitialQuestLog,
 } from "./progression.js";
-import { ISLAND_TOWN_ENABLED } from "./scenario-config.js";
+import { ISLAND_LIFE_ENABLED, ISLAND_TOWN_ENABLED } from "./scenario-config.js";
+import {
+  advanceIslandLifeOffline,
+  buildIslandLifeContentPayload,
+  islandLifeSystems,
+  ISLAND_LIFE_COMPONENTS,
+  restoreIslandLifeState,
+  saveIslandLifeState,
+  spawnIslandLifeWorld,
+} from "./island-life.js";
 import {
   advanceIslandTownOffline,
   buildIslandTownContentPayload,
@@ -114,6 +123,8 @@ export * from "./trace.js";
 export * from "./lod.js";
 export * from "./scenario-config.js";
 export * from "./island-town.js";
+export * from "./island-life.js";
+export * from "./life-goap.js";
 
 /** Portal proximity exclusion radius used by resource/wildlife planners. */
 const PORTAL_SPAWN_EXCLUSION_RADIUS = 1.5;
@@ -454,14 +465,57 @@ export function createIslandTownGame(): GameDefinition {
   });
 }
 
+/**
+ * Build the living-island scenario GameDefinition: the default survival game
+ * plus local ecology, animal food web, GOAP islanders and snapshot/offline
+ * hooks (game id "survival-island-life").
+ */
+export function createIslandLifeGame(): GameDefinition {
+  return defineGame({
+    id: "survival-island-life",
+    components: [...ALL_COMPONENTS, ...ISLAND_LIFE_COMPONENTS],
+    systems: [...survivalSystems, ...islandLifeSystems],
+    commands: survivalCommands,
+
+    onCreate(world: World): void {
+      createBaseWorld(world);
+      spawnIslandLifeWorld(world);
+    },
+
+    onJoin(ctx: GameContext, session: SessionInfo): void {
+      joinSurvivalSession(ctx, session, buildIslandLifeContentPayload());
+    },
+
+    onLeave(ctx: GameContext, session: SessionInfo): void {
+      leaveSurvivalSession(ctx, session);
+    },
+
+    saveState(): unknown {
+      return saveIslandLifeState();
+    },
+
+    restoreState(world: World, state: unknown): void {
+      restoreIslandLifeState(world, state);
+    },
+
+    advanceOffline(world: World, context: OfflineAdvanceContext): void {
+      advanceIslandLifeOffline(world, context);
+    },
+  });
+}
+
 /** Default AOI radius for the active survival module instance. */
-export const SURVIVAL_DEFAULT_VIEW_RADIUS = ISLAND_TOWN_ENABLED ? 192 : 24;
+export const SURVIVAL_DEFAULT_VIEW_RADIUS =
+  ISLAND_TOWN_ENABLED || ISLAND_LIFE_ENABLED ? 192 : 24;
 
 /**
  * Shared stateless game instance; safe across multiple hosts in tests. When
  * `SURVIVAL_SCENARIO=island-town` is set at module load this is the scenario
- * game ("survival-island-town"); otherwise the original survival-island game.
+ * game ("survival-island-town"); `SURVIVAL_SCENARIO=island-life` selects
+ * "survival-island-life"; otherwise the original survival-island game.
  */
 export const survivalGame: GameDefinition = ISLAND_TOWN_ENABLED
   ? createIslandTownGame()
-  : createSurvivalGame();
+  : ISLAND_LIFE_ENABLED
+    ? createIslandLifeGame()
+    : createSurvivalGame();

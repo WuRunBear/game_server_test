@@ -103,6 +103,7 @@ import {
   SURVIVAL_LOD_ENABLED,
   updateSurvivalActivity,
 } from "./lod.js";
+import { ISLAND_LIFE_ENABLED } from "./scenario-config.js";
 import {
   ACTIVE_RADIUS,
   buildMapPayload,
@@ -164,80 +165,85 @@ export const clockSystem: System = (ctx: GameContext): void => {
     }
   }
 
-  let hunt = world.getComponent(worldEid, HuntCycle);
-  let huntChanged = false;
-  if (
-    !hunt ||
-    !isFiniteNumber(hunt.lastNightDay) ||
-    !isFiniteNumber(hunt.lastDay) ||
-    !isFiniteNumber(hunt.lastBoarDay)
-  ) {
-    hunt = {
-      lastNightDay:
-        hunt !== undefined && isFiniteNumber(hunt.lastNightDay) ? hunt.lastNightDay : 0,
-      lastDay: hunt !== undefined && isFiniteNumber(hunt.lastDay) ? hunt.lastDay : day,
-      lastBoarDay:
-        hunt !== undefined && isFiniteNumber(hunt.lastBoarDay) ? hunt.lastBoarDay : day,
-    };
-    huntChanged = true;
-  }
-
-  let dailyRolled = false;
-  if (hunt.lastDay !== day) {
-    dailyRolled = true;
-    hunt = { ...hunt, lastDay: day };
-    huntChanged = true;
-    // Daily closed-loop vegetation/grazing/starvation phase runs before the
-    // day's births so scarcity on day D feeds into that day's fauna updates.
-    for (const event of applyDailyEcologyForDay(world, worldEid, day)) {
-      ctx.emitAll("starvation", event);
-    }
-    for (const space of SPACE_IDS) {
-      const spawned = applyDailyRabbitsWithEcology(world, worldEid, day, space);
-      if (spawned > 0) {
-        ctx.emitAll("rabbits-returned", { day, spawned, space });
-      }
-    }
-    // A day rollover means the previous night ended: every living player
-    // survives it for progression (achievements/quest objectives).
-    recordNightSurvival(ctx, day);
-  }
-
-  if (hunt.lastBoarDay !== day) {
-    dailyRolled = true;
-    hunt = { ...hunt, lastBoarDay: day };
-    huntChanged = true;
-    for (const space of SPACE_IDS) {
-      const spawned = applyDailyBoarsWithEcology(world, worldEid, day, space);
-      if (spawned > 0) {
-        ctx.emitAll("boars-returned", { day, spawned, space });
-      }
-    }
-  }
-
-  if (dailyRolled) {
-    const dynamics = applyDailyWildlifeDynamics(world, worldEid, day);
-    for (const event of dynamics.migration) ctx.emitAll("migration", event);
-    for (const event of dynamics.disease) ctx.emitAll("disease", event);
-  }
-
-  if (phase === "night") {
-    if (hunt.lastNightDay !== day) {
-      for (const space of SPACE_IDS) {
-        spawnNightWolves(world, day, space);
-      }
-      hunt = { ...hunt, lastNightDay: day };
+  // Island-life replaces the legacy daily ecology/wildlife replenishment and
+  // nightly wolf cycle with the LifeEcology / LifeCreature systems. Keep the
+  // clock, season, weather and tide transitions above active for players.
+  if (!ISLAND_LIFE_ENABLED) {
+    let hunt = world.getComponent(worldEid, HuntCycle);
+    let huntChanged = false;
+    if (
+      !hunt ||
+      !isFiniteNumber(hunt.lastNightDay) ||
+      !isFiniteNumber(hunt.lastDay) ||
+      !isFiniteNumber(hunt.lastBoarDay)
+    ) {
+      hunt = {
+        lastNightDay:
+          hunt !== undefined && isFiniteNumber(hunt.lastNightDay) ? hunt.lastNightDay : 0,
+        lastDay: hunt !== undefined && isFiniteNumber(hunt.lastDay) ? hunt.lastDay : day,
+        lastBoarDay:
+          hunt !== undefined && isFiniteNumber(hunt.lastBoarDay) ? hunt.lastBoarDay : day,
+      };
       huntChanged = true;
     }
-  } else {
-    const wolves = world.findByKind("wolf");
-    if (wolves.length > 0) {
-      for (const wolfEid of wolves) world.destroyEntity(wolfEid);
-    }
-  }
 
-  if (huntChanged) {
-    world.setComponent(worldEid, HuntCycle, hunt);
+    let dailyRolled = false;
+    if (hunt.lastDay !== day) {
+      dailyRolled = true;
+      hunt = { ...hunt, lastDay: day };
+      huntChanged = true;
+      // Daily closed-loop vegetation/grazing/starvation phase runs before the
+      // day's births so scarcity on day D feeds into that day's fauna updates.
+      for (const event of applyDailyEcologyForDay(world, worldEid, day)) {
+        ctx.emitAll("starvation", event);
+      }
+      for (const space of SPACE_IDS) {
+        const spawned = applyDailyRabbitsWithEcology(world, worldEid, day, space);
+        if (spawned > 0) {
+          ctx.emitAll("rabbits-returned", { day, spawned, space });
+        }
+      }
+      // A day rollover means the previous night ended: every living player
+      // survives it for progression (achievements/quest objectives).
+      recordNightSurvival(ctx, day);
+    }
+
+    if (hunt.lastBoarDay !== day) {
+      dailyRolled = true;
+      hunt = { ...hunt, lastBoarDay: day };
+      huntChanged = true;
+      for (const space of SPACE_IDS) {
+        const spawned = applyDailyBoarsWithEcology(world, worldEid, day, space);
+        if (spawned > 0) {
+          ctx.emitAll("boars-returned", { day, spawned, space });
+        }
+      }
+    }
+
+    if (dailyRolled) {
+      const dynamics = applyDailyWildlifeDynamics(world, worldEid, day);
+      for (const event of dynamics.migration) ctx.emitAll("migration", event);
+      for (const event of dynamics.disease) ctx.emitAll("disease", event);
+    }
+
+    if (phase === "night") {
+      if (hunt.lastNightDay !== day) {
+        for (const space of SPACE_IDS) {
+          spawnNightWolves(world, day, space);
+        }
+        hunt = { ...hunt, lastNightDay: day };
+        huntChanged = true;
+      }
+    } else {
+      const wolves = world.findByKind("wolf");
+      if (wolves.length > 0) {
+        for (const wolfEid of wolves) world.destroyEntity(wolfEid);
+      }
+    }
+
+    if (huntChanged) {
+      world.setComponent(worldEid, HuntCycle, hunt);
+    }
   }
 };
 
@@ -605,15 +611,19 @@ export const portalSystem: System = (ctx: GameContext): void => {
 
 export const resourcesSystem: System = (ctx: GameContext): void => {
   const { world, tick } = ctx;
-  for (const eid of world.query(ResourceNode)) {
-    const node = world.getComponent(eid, ResourceNode);
-    if (!node) continue;
-    if (node.remaining <= 0 && node.respawnAtTick > 0 && tick >= node.respawnAtTick) {
-      const kind = world.getKind(eid);
-      if (!isResourceKind(kind)) continue;
-      const def = RESOURCE_DEFS[kind];
-      world.setComponent(eid, ResourceNode, { remaining: def.max, respawnAtTick: 0 });
-      ctx.emitAll("resource-respawned", { entityId: eid, kind });
+  // Island-life replaces timer respawns with local ecology recovery; depleted
+  // finite nodes (stone/iron/driftwood) never come back.
+  if (!ISLAND_LIFE_ENABLED) {
+    for (const eid of world.query(ResourceNode)) {
+      const node = world.getComponent(eid, ResourceNode);
+      if (!node) continue;
+      if (node.remaining <= 0 && node.respawnAtTick > 0 && tick >= node.respawnAtTick) {
+        const kind = world.getKind(eid);
+        if (!isResourceKind(kind)) continue;
+        const def = RESOURCE_DEFS[kind];
+        world.setComponent(eid, ResourceNode, { remaining: def.max, respawnAtTick: 0 });
+        ctx.emitAll("resource-respawned", { entityId: eid, kind });
+      }
     }
   }
   for (const eid of world.findByKind("corpse")) {
@@ -634,6 +644,8 @@ const WOLF_PLAYER_KINDS: readonly string[] = ["player"];
 const WOLF_PREY_KINDS: readonly string[] = ["rabbit", "boar"];
 
 export const enemiesSystem: System = (ctx: GameContext): void => {
+  // Island-life drives all animals through its own LifeCreature system.
+  if (ISLAND_LIFE_ENABLED) return;
   const { world, tick } = ctx;
   const dtSec = ctx.dtMs / 1000;
   const boarIds = world.findByKind("boar");

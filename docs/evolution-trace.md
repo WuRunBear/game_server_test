@@ -4,14 +4,23 @@
 a headless Survival Island simulation, `scripts/island-town-sim.ts --record
 <path>` records the same survival trace format for the optional island-town
 scenario (`SURVIVAL_SCENARIO=island-town`, `meta.gameId:
-"survival-island-town"`), a real server (`pnpm start`) can optionally record
-the same trace with `TRACE_RECORD_PATH`, and
-`scripts/town-sim.ts --record <path>` streams an analogous town evolution trace
-(see §Town traces below). All formats are consumed by the interactive observer
-dashboard (`clients/observer/index.html`), which replays or live-follows them.
-The island-town scenario uses the unchanged survival trace schema — only
-`meta.gameId`, the 128×128 `希望岛` map payload and the extra entity kinds
-(`villager`, `construction-site`, `shelter`, `storehouse`, `workshop`) differ.
+"survival-island-town"`), `scripts/island-life-sim.ts --record <path>` records
+the same survival trace format for the optional island-life scenario
+(`SURVIVAL_SCENARIO=island-life`, `meta.gameId: "survival-island-life"`), a
+real server (`pnpm start`) can optionally record the same trace with
+`TRACE_RECORD_PATH`, and `scripts/town-sim.ts --record <path>` streams an
+analogous town evolution trace (see §Town traces below). All formats are
+consumed by the interactive observer dashboard
+(`clients/observer/index.html`), which replays or live-follows them. Both
+scenarios use the unchanged survival trace schema — only `meta.gameId`, the
+128×128 `希望岛` map payload and the entity kinds differ (island-town adds
+`villager`, `construction-site`, `shelter`, `storehouse`, `workshop`;
+island-life reuses existing `villager`/`shelter`/`campfire`/`rabbit`/`boar`/
+`wolf`/resource kinds). For island-life the legacy `ecology` sample field
+remains at its initial values because the legacy daily ecology is skipped, and
+`LifeEcology` (including its persisted `stats` counters) is not traced (no
+schema change); broadcast `life-event` payload additions (`byName`, cause-free
+death text) are game events and likewise do not alter trace lines.
 
 The trace is **JSON Lines** (UTF-8, one JSON object per line, each line
 terminated by `\n`):
@@ -46,6 +55,10 @@ pnpm sim:world --days 10 --players 16
 # Island-town scenario trace (same survival JSONL schema; meta.gameId is
 # "survival-island-town", spaces.default is the 128×128 希望岛 map):
 pnpm sim:island-town --days 2 --record /tmp/island-town.jsonl --sample-every 120
+
+# Island-life scenario trace (same survival JSONL schema; meta.gameId is
+# "survival-island-life", spaces.default is the 128×128 希望岛 map):
+pnpm sim:island-life --days 2 --record /tmp/island-life.jsonl --sample-every 120
 ```
 
 Relevant CLI flags:
@@ -61,11 +74,12 @@ Relevant CLI flags:
 The file is written synchronously as the simulation runs and closed on
 completion or error. Invalid arguments print an error and usage and exit with
 code `2`. When `--record` is passed, the printed summary also includes
-`tracePath` and `samples`. For the island-town lab (`scripts/island-town-sim.ts`),
-trace-recording failures are fatal rather than silently ignored: a nonexistent
-or unwritable path throws a clear `Failed to start trace recording at <path>: ...`
-or `Failed to finish trace recording at <path>: ...` error, exits `1`, and
-emits no metrics JSON/`tracePath`.
+`tracePath` and `samples`. For the island-town lab (`scripts/island-town-sim.ts`) and island-life lab
+(`scripts/island-life-sim.ts`), trace-recording failures are fatal rather than
+silently ignored: a nonexistent or unwritable path throws a clear
+`Failed to start trace recording at <path>: ...` or
+`Failed to finish trace recording at <path>: ...` error, exits `1`, and emits
+no metrics JSON/`tracePath`.
 
 ## Recording a live server
 
@@ -90,20 +104,30 @@ TRACE_RECORD_PATH=tmp/live.jsonl TRACE_SAMPLE_EVERY=120 pnpm start
 SURVIVAL_SCENARIO=island-town TRACE_RECORD_PATH=tmp/island-town-live.jsonl \
   TRACE_SAMPLE_EVERY=120 pnpm start
 
+# Island-life scenario (still GAME=survival; meta.gameId is
+# "survival-island-life", spaces.default is 128×128 希望岛 by default):
+SURVIVAL_SCENARIO=island-life TRACE_RECORD_PATH=tmp/island-life-live.jsonl \
+  TRACE_SAMPLE_EVERY=120 pnpm start
+
 # Multi-world: tmp/live-traces is a directory; writes
 # tmp/live-traces/alpha.jsonl (beta:demo is skipped).
 WORLDS="alpha:survival,beta:demo" TRACE_RECORD_PATH=tmp/live-traces \
   TRACE_SAMPLE_EVERY=120 pnpm start
 ```
 
-The scenario is selected with `SURVIVAL_SCENARIO=island-town` (module-load
-env; see `docs/island-town.md`) for `GAME=survival` or `WORLDS="<id>:survival"`
-entries. The recorder then writes `meta.gameId: "survival-island-town"` and
-the scenario map payloads (`spaces.default` name `希望岛`, width/height from
-`SURVIVAL_TOWN_MAP_SIZE`, default 128×128; `spaces.islet` still sized/seeded by
+The scenario is selected with `SURVIVAL_SCENARIO=island-town` or
+`SURVIVAL_SCENARIO=island-life` (module-load env; see `docs/island-town.md` and
+`docs/island-life.md`) for `GAME=survival` or `WORLDS="<id>:survival"`
+entries. The recorder then writes `meta.gameId: "survival-island-town"` or
+`"survival-island-life"` and the scenario map payloads (`spaces.default` name
+`希望岛`, width/height from `SURVIVAL_TOWN_MAP_SIZE` or
+`SURVIVAL_LIFE_MAP_SIZE`, default 128×128; `spaces.islet` still sized/seeded by
 `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED`), while the JSONL record fields
 and schema stay identical to default survival; the default 2-day island-town
-lab completes 42 buildings at tick 1900.
+lab completes 42 buildings at tick 1900 and the default 2-day island-life lab
+keeps 50/50 islanders (0 deaths, ~0.56 ms/tick; 5-, 10- and 20-day default
+probes also keep 50/50 survivors with 0 NPC deaths and rabbits/boars
+food-limited below caps) with the unchanged schema.
 
 Then start the observer server and open the live dashboard:
 
@@ -200,14 +224,14 @@ samples at ticks `0, 120, 240, ..., 1200`.
 | --- | --- | --- |
 | `type` | `"meta"` | Line discriminator. |
 | `version` | `1` | Trace schema version (bumped on incompatible field changes). |
-| `gameId` | `"survival-island"` (or `"survival-island-town"` in the island-town scenario) | Game definition id. |
+| `gameId` | `"survival-island"` (or `"survival-island-town"` / `"survival-island-life"` in the opt-in scenarios) | Game definition id. |
 | `worldId` | string | World id: `"sim"` in the lab, or the actual server world id for a live trace. |
 | `tickRate` | `20` | Fixed simulation rate (Hz, `dtMs = 1000 / tickRate`); the live server writes its configured rate. |
 | `ticksPerDay` | `1200` | Ticks per in-game day (60 s at 20 tps). |
 | `sampleEveryTicks` | integer | Effective `--sample-every` / `TRACE_SAMPLE_EVERY` interval. |
 | `recordedAt` | number | Wall-clock timestamp in epoch milliseconds (`Date.now()`). Not deterministic. |
 | `days` / `players` | integer | Planned simulation length and bot count in the lab; `0` for live server traces (open-ended, unknown at startup). |
-| `spaces` | object | Map payload per space id in `SPACE_IDS` (`default`, `islet`), keyed by space id; each value is `buildMapPayload(space)` from `games/survival/map.ts` (`space`, `name`, `width`, `height` row-major `tiles`, `biomes`, and sorted `floodable` tile indices). Default survival: `主岛` 64×64 + `副岛` 32×32. Island-town scenario: `希望岛` 128×128 by default (scenario `SURVIVAL_TOWN_MAP_SIZE`) + `副岛` 32×32. |
+| `spaces` | object | Map payload per space id in `SPACE_IDS` (`default`, `islet`), keyed by space id; each value is `buildMapPayload(space)` from `games/survival/map.ts` (`space`, `name`, `width`, `height` row-major `tiles`, `biomes`, and sorted `floodable` tile indices). Default survival: `主岛` 64×64 + `副岛` 32×32. Island-town scenario: `希望岛` 128×128 by default (scenario `SURVIVAL_TOWN_MAP_SIZE`) + `副岛` 32×32. Island-life scenario: `希望岛` 128×128 by default (scenario `SURVIVAL_LIFE_MAP_SIZE`) + `副岛` 32×32. |
 
 ## `sample` line
 
@@ -312,7 +336,7 @@ Every entry has:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `id` | integer | Entity id (monotonic, never reused). |
-| `kind` | string | Entity kind (`player`, `tree`, `rabbit`, `portal`, `trader`, `crop`, `campfire`, `chest`, `wall`, `bed`, `corpse`, etc.; island-town scenario samples additionally include `villager`, `construction-site`, `shelter`, `storehouse`, `workshop`). |
+| `kind` | string | Entity kind (`player`, `tree`, `rabbit`, `portal`, `trader`, `crop`, `campfire`, `chest`, `wall`, `bed`, `corpse`, etc.; island-town scenario samples additionally include `villager`, `construction-site`, `shelter`, `storehouse`, `workshop`; island-life samples include `villager`, `shelter`, NPC-built `campfire`, `rabbit`/`boar`/`wolf` and resources). |
 | `space` | string | `transform.space` (falls back to `"default"`). |
 | `x`, `y` | number | Continuous tile coordinates inside the space map, rounded to 2 decimals. |
 
@@ -346,8 +370,11 @@ The summary JSON includes `world.default.{width,height}` and
 `world.islet.{width,height}` for the active scale. Island-town scenario maps
 are instead sized by `SURVIVAL_TOWN_MAP_SIZE` (`64..192`, default 128) and
 seeded by `SURVIVAL_TOWN_SEED`; use `pnpm sim:island-town --map-size ... --seed
-... --record ...` (the scenario map payload is recorded in the same `spaces`
-meta field).
+... --record ...`. Island-life scenario maps are sized by
+`SURVIVAL_LIFE_MAP_SIZE` (`64..192`, default 128) and seeded by
+`SURVIVAL_LIFE_SEED`; use `pnpm sim:island-life --map-size ... --seed ...
+--record ...` (the scenario map payload is recorded in the same `spaces` meta
+field).
 
 ## Town traces (JSONL)
 
@@ -720,8 +747,11 @@ The observer dashboard (`clients/observer/index.html`, served with
 `pnpm serve:observer` and opened with `?trace=...`, or loaded via file picker /
 drag-and-drop) consumes either trace format directly, with no build step. The
 format is detected from the first `meta` line (`spaces` = Survival Island,
-including `meta.gameId === "survival-island-town"`; `meta.gameId === "town"` or
-`meta.map` without `spaces` = town), and the UI switches map renderer,
+including `meta.gameId === "survival-island-town"` and
+`meta.gameId === "survival-island-life"` — trace schema unchanged;
+`LifeEcology.stats` and life-event fields such as `byName` are not traced —
+and `meta.gameId === "town"` or `meta.map` without `spaces` = town), and the
+UI switches map renderer,
 legends, filters, stats sections, band and charts accordingly while keeping
 the same playback/live controls:
 

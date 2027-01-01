@@ -263,11 +263,11 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       survival profile, loopback ops, optional `.env`), Caddy automatic TLS + nginx WS configs,
       CI Docker build/smoke job, GHCR release workflow, deployment docs.
 - [x] **5.2 Docs & screenshots** — README, AGENTS.md, docs/* (design, protocol, sdk, deployment,
-      accessibility, survival-validation, island-town, evolution-trace, town + 8 companion deep-dives,
+      accessibility, survival-validation, island-town, island-life, evolution-trace, town + 8 companion deep-dives,
       agent-mcp, autopilot, roadmap), `.env.example`, screenshots (survival-preview, evolution
       observer, town dashboard/lifecycle/society/economy/interiors/interaction/hazards + town
       observer society/economy/interiors/hazards) synced and validated (`git diff --check`,
-      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 1026 tests across 102 files after 4.5–4.12, 6.3 island-town, locomotion gait, reference-gap and construction edge work).
+      links/tables/fences checked); final `pnpm test` 921 / typecheck / build / sdk:check green (then 1026 tests across 102 files after 4.5–4.12, 6.3 island-town, locomotion gait, reference-gap and construction edge work; now 1054 tests across 103 files after 6.4 island-life and its regression fixes).
 
 ## Phase 6 — Survival Island depth
 
@@ -309,6 +309,97 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
       `tests/survival/island-town.test.ts`
       (survival suite 23 files/260 tests; full suite 102 files/1026 tests);
       docs `docs/island-town.md`.
+- [x] **6.4 Island-life living-island vertical slice** — `SURVIVAL_SCENARIO=island-life`
+      opt-in scenario (default survival and island-town unchanged; island-town
+      remains the prior 300-NPC fixed-script construction lab): game id
+      `survival-island-life`, view radius 192, deterministic 128×128 `希望岛`
+      (`SURVIVAL_LIFE_SEED` default `0x1f1fe`=127486, `SURVIVAL_LIFE_MAP_SIZE`
+      64..192 default 128, `SURVIVAL_LIFE_NPC_COUNT` 2..200 default 50,
+      validated even when disabled; `generateIslandLifeMap` reuses
+      `generateIslandTownMap`; ignores `SURVIVAL_MAP_SEED`), 33 components
+      (reused `Villager` + `LifeAgent`/`LifeCreature`/`LifeShelter`/
+      `LifeBonds`/`LifeEcology`; `ALL_COMPONENTS` stays 27) and
+      `[...survivalSystems, lifeEcologySystem, lifeAnimalSystem,
+      lifeAgentSystem]`; 50 deterministic safe interior islanders with needs
+      decay/death (energy 0 adds exhaustion damage; cause-free `<name>倒下了`
+      death text) and utility + bounded cached GOAP (`life-goap.ts`: 21
+      actions incl `refuel_fire`, gather→craft→fish/hunt→cook→eat chains,
+      campfire/shelter, warm/rest/socialize/heal, aligned +1 gather yields,
+      `eat_raw` cost 20, `fireNearby`/low-fuel ≤600 refuel-or-relight before
+      new fires, cook/warm walk to stale/out/low fires only when carrying wood
+      and consume wood/relight only in proximity ≤2.4/≤2.0 (no remote refuel),
+      reserved-node fallback, rotten-stack cleanup, reservations, failure
+      penalties/action counters, 20–60 tick staggered thinking; cached per-map
+      tide-safe tile nav grid + deterministic A* `findLifeTilePath`
+      (8-neighbor, no corner cutting, bounded, snaps start/goal), transient
+      `LifeMoveNavState` waypoint following/replanning in `moveTowardPoint`,
+      progress-based stuck detection `advanceLifeMoveProgress`
+      (`ISLAND_LIFE_MOVE_STUCK_TICKS=30`, reset on plan/action changes), and
+      emergency food below `ISLAND_LIFE_EMERGENCY_EAT_HUNGER=30` (carried
+      edible → immediate `["eat"]` override, else `chooseEmergencyFoodPlan`
+      nearest raw `gather_berries`/`fish`/`hunt`→`eat` skipping long cook/fire
+      chains and penalized actions));
+      64×64 `LifeEcology` (30-tick moisture/weather/season, local grass growth
+      with neighbor seed sources + soil seed-bank sprouts, slow fish regrowth,
+      grazing/fishing/harvest depletion, neighbor-gated/seed-bank-fallback
+      slow tree/berry_bush/herb recovery resetting `respawnAtTick` 0, slow
+      stone scree recovery from per-cell/adjacent `rockFrac` substrate cadence
+      80 starting step 80, finite iron/driftwood, no timer respawns, persisted
+      cumulative counters in `LifeEcology.stats`); `LifeCreature`
+      rabbit/boar/wolf food web (fractional energy/water persisted to 3
+      decimals, area-scaled initial animals + 4 founder wolves 2m/2f, shared
+      exact shore-target geometry `lifeWaterAccessTarget` (within 1.5 static
+      water, stop 0.45), grazing/drinking/fleeing/hunting/predation, tuned
+      maturity 220/380/650 + cooldowns 360/620/1100 + density/food-limited
+      rabbit/boar reproduction (above 60% of caps births require rising local
+      grass toward ~87 and a deterministic fertility roll down to 0.08; caps
+      110/55/8 remain safety rails; 2–20d rabbits 97–107 / boars 34–53, wolves
+      8 by 20d), starvation/dehydration/old-age deaths, hunt yields raw_meat 2/3, births
+      as events, no magic spawn; main island only/islet static); social
+      `speech`/`life-event` (birth/death/hunt/predation/build/shelter/craft/
+      cook/share; `byName` on action events, predation `byName:"狼"`, stable
+      `by` ids, metadata-preserving food sharing preserving counts/spoil/
+      durability, dead knowledge fields removed), `LifeBonds` ≤12
+      familiarity/trust/talks, deterministic Chinese contextual dialogue;
+      legacy daily ecology/wildlife/wolf cycle + timer respawns + `enemiesSystem`
+      skipped; content `scenario`/`life`; snapshot `gameState` `{scenario,seed,
+      mapSize,npcCount,worldScale,isletSeed,isletWidth,isletHeight}` fail-fast;
+      offline freezes islanders/animals/ecology/NPC inventory spoil/recovery
+      while base clock/crops/campfires/player spoil/progression advance (no
+      events); WeakMap runtime rebuilt on restore while persisted
+      `LifeEcology.stats` counters survive (restored worlds deterministic
+      relative to each other, continuation may differ slightly);
+      `getIslandLifeStats` read-only; caveats: no corpse on death, legacy
+      player `fish` doesn't consume `LifeEcology.fish`, 2-day zero deaths not
+      immortality (5/10/20-day default probes all 50/50 survivors, 0 NPC deaths;
+      prior 10/20-day 47/50 with 3 starvation deaths were movement-trap deaths
+      fixed by A*+stuck detection+emergency eat; stone saturates ~96 by day 10;
+      20d action failures socialize 129/cook 128/rest 13/fish 10/hunt 10/
+      gather_berries 6/gather_wood 5/gather_stone 4/eat_berries 3/warm_up 2/
+      warm_up_shelter 1, drink/craft/build 0); web client `岛民 N · 庇护所 N ·
+      篝火 N` life HUD chip + `LifeAgent`/`LifeCreature` hover needs/goal/action
+      + speech log/bubbles + Chinese `life-event` formatting with localized
+      death cause incl missing labels (exhaustion/food/boar/injury/oldAge/
+      unknown) and preferring `p.byName` over resolving `by` (island-town HUD
+      preserved); observer unchanged via survival trace schema
+      (`meta.gameId: "survival-island-life"`); `pnpm sim:island-life` lab
+      (default 2 days: 2400 ticks, ~0.56 ms/tick, 50/50 survivors, 0 deaths,
+      action totals eats 415/drinks 250/cooks 96/fish 28/hunts 46/crafts 30/
+      builds 6/shelters 6/gathers 375/warms 18/rests 221/refuels 1, action
+      failures socialize 16/gather_berries 1/gather_stone 1/cook 3, 164 talks,
+      12 shares, 270 bond entries/135 pairs, animals rabbit 104/boar 34/wolf 6
+      (births 101/29/2, deaths 37/19/0, predation 10, grazes 39220,
+      animalDrinks 279), grass 99497.8/fish 89036.1/moisture 91.39, 61
+      depleted/94 berry+86 tree recovered, 6 campfires (6 lit)/6 shelters, 623
+      entities; 5d 50/50 animals 107/52/8 refuels 26; 10d 50/50 animals
+      104/53/8 refuels 59; 20d 50/50 animals 97/52/8, refuels 120, campfires 7
+      (2 lit), recovered berry 1188/tree 247/stone 91, remaining tree 418/
+      driftwood 61/stone 95/berry 108/iron 48/herb 80; 5d/10d/20d all 0 NPC
+      deaths; `--record` survival trace; exit 0/1/2); 28 tests in
+      `tests/survival/island-life.test.ts` (survival suite 24 files / 288
+      tests; full suite 103 files / 1054 tests; incl nav/stuck/emergency/
+      proximity regressions, 10-day viability asserting day5/day10 starvation
+      0 and survivors ≥48/≥47, actual 50); docs `docs/island-life.md`.
 
 ## Execution order
 
@@ -317,6 +408,6 @@ Branch: `rewrite` (product branch). Snapshot `rewrite-73dccb7` is preserved.
 3. Phase 2.1–2.5 (economy, interiors, visitor interaction, hazards, LLM depth)
 4. Phase 3.1–3.6 (observability, RBAC, persistence, sharding, LOD, protocol)
 5. Phase 4.1–4.4 (town interactive client, MCP/bot, polish, Godot sync)
-6. Phase 6.1–6.3 (survival content) interleaved when independent
+6. Phase 6.1–6.4 (survival content) interleaved when independent
 7. Final audit: full test/typecheck/build/sdk check, docs/screenshots refresh, long-run
    default lab and soak run, release notes.

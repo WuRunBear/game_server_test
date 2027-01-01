@@ -20,6 +20,7 @@
     "sim:world": "tsx scripts/world-evolution-sim.ts",
     "sim:town": "tsx scripts/town-sim.ts",
     "sim:island-town": "tsx scripts/island-town-sim.ts",
+    "sim:island-life": "tsx scripts/island-life-sim.ts",
     "soak:test": "tsx scripts/soak-test.ts",
     "bench:scale": "tsx scripts/soak-test.ts --mode benchmark",
     "bench:bandwidth": "tsx scripts/bandwidth-bench.ts",

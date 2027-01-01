@@ -18,10 +18,13 @@ population-level wildlife disease/epidemics, crafting/building,
 barter trading with a trader NPC, death/respawn, corpse looting, snapshot
 save/restore, reconnect/resume and closed-form offline evolution, code-first
 quests/achievements/factions progression, plus a machine-readable command
-catalog in the content event for AI agents. It also includes an optional
-**island-town scenario** (300 autonomous villagers building a town on a
-generated 128×128 `希望岛` island; see below and
-[`docs/island-town.md`](island-town.md)).
+catalog in the content event for AI agents. It also includes two optional
+mutually exclusive scenarios selected by `SURVIVAL_SCENARIO`: **island-town**
+(300 autonomous villagers building a town on a generated 128×128 `希望岛`
+island; see below and [`docs/island-town.md`](island-town.md)) and
+**island-life** (~50 islanders with local ecology, animal food web,
+needs/utility/GOAP and social bonds; see below and
+[`docs/island-life.md`](island-life.md)).
 
 ### Island-town scenario
 
@@ -90,13 +93,146 @@ Set `SURVIVAL_SCENARIO=island-town` for `GAME=survival` to run the scenario
   `VIEW_RADIUS` or budget for higher bandwidth. Full details:
   [`docs/island-town.md`](island-town.md).
 
+### Island-life scenario
+
+Set `SURVIVAL_SCENARIO=island-life` for `GAME=survival` to run the living-island
+vertical slice (default unset/empty keeps default survival; `island-town`
+keeps the prior 300-NPC fixed-script construction lab; the two are mutually
+exclusive):
+
+- Config (`games/survival/scenario-config.ts`, read/validated at module load):
+  `SURVIVAL_LIFE_SEED` (default `0x1f1fe` = `127486`), `SURVIVAL_LIFE_MAP_SIZE`
+  (`64..192`, default `128`), `SURVIVAL_LIFE_NPC_COUNT` (`2..200`, default
+  `50`). Invalid non-empty scenario/values throw; life tuning env is validated
+  whenever present even when the scenario is disabled. Scenario game id is
+  `"survival-island-life"`; default view radius is `192` vs `24`.
+- Map and components: `generateIslandLifeMap(seed, size)` delegates to
+  `generateIslandTownMap` (deterministic `希望岛` island, area-scaled resources
+  360 main + 47 islet = 407, ignores `SURVIVAL_MAP_SEED`; islet/portal scale and
+  seed stay controlled by `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED`).
+  Scenario components are `[...ALL_COMPONENTS, ...ISLAND_LIFE_COMPONENTS]` = 33
+  (default remains 27; island-town remains 30): reused `Villager` (role
+  `settler`) plus `LifeAgent`, `LifeCreature`, `LifeShelter`, `LifeBonds`,
+  `LifeEcology`. `ALL_COMPONENTS` is untouched. See the component table below.
+- Simulation additions (`games/survival/island-life.ts`, `life-goap.ts`):
+  deterministic 64×64 `LifeEcology` grid (2×2 tiles/cell at default 128×128)
+  stepped every 30 ticks — moisture diffusion/weather/season, local grass
+  growth with neighbor seed sources plus deterministic soil seed-bank sprouts,
+  slow fish regrowth, grazing/fishing/harvest depletion, slow recovery of
+  `tree`/`berry_bush`/`herb` nodes with adequate local grass/moisture and
+  either a living same-kind node within 10 tiles or a slower soil seed-bank
+  fallback (`respawnAtTick` reset 0), and slow `stone` recovery from
+  rocky/adjacent-rock substrate (per-cell `rockFrac`, 80-ecology-step cadence
+  starting at step 80); `iron_rock`/`driftwood` stay finite and there are no
+  timer respawns. Cumulative counters persisted in `LifeEcology.stats` survive
+  snapshot restore/offline. Initial main-island rabbits/boars (area-scaled) get
+  `LifeCreature` plus 4 founder wolves (guaranteed 2m/2f); `lifeAnimalSystem`
+  drives grazing, drinking, fleeing, wolf hunting/predation, deterministic
+  reproduction (caps 110/55/8 remain safety rails; above 60% of the cap
+  rabbit/boar births require rising local grass toward ~87 and pass a
+  deterministic fertility roll down to 0.08, so populations stay
+  density/food-limited below the caps; maturity 220/380/650 and cooldown
+  360/620/1100 ticks; hunt yields `raw_meat` 2 rabbit / 3 boar), fractional
+  energy/water decay persisted to 3 decimals, and starvation/dehydration/
+  old-age/injury deaths without magical spawns; animal water arrivals use the
+  shared exact nearest shore-target geometry (`lifeWaterAccessTarget`: safe
+  non-floodable land within 1.5 of static water, stop range 0.45).
+  `lifeAgentSystem` drives ~50 randomly spawned islanders with needs decay +
+  death causes (energy 0 adds exhaustion damage), utility goal scoring and a
+  bounded cached GOAP planner (`life-goap.ts`: 21 actions incl `refuel_fire`,
+  preconditions/effects/cost, aligned +1 gather yields, `eat_raw` cost 20,
+  `fireNearby`/low-fuel ≤600 projection and refuel-or-relight chains before
+  building new fires; chains for gather→craft→fish/hunt→cook→eat, from-zero
+  campfire/shelter builds, warm, rest, socialize, heal; reservations with
+  reserved-node fallback, failure penalties, 20–60 tick staggered thinking,
+  per-tick execution, rotten-stack cleanup). Navigation adds a cached per-map
+  tide-safe tile navigation grid and deterministic A* (`findLifeTilePath`:
+  8-neighbor, no corner cutting, bounded, snaps start/goal) with transient
+  `LifeMoveNavState` for NPCs/animals, waypoint following/replanning in
+  `moveTowardPoint`, and progress-based stuck detection
+  (`advanceLifeMoveProgress`, `ISLAND_LIFE_MOVE_STUCK_TICKS=30` tracking best
+  net distance; state resets on plan/action changes). Emergency food below
+  `ISLAND_LIFE_EMERGENCY_EAT_HUNGER=30` immediately overrides to `["eat"]`
+  when carrying any edible item, otherwise `chooseEmergencyFoodPlan` skips
+  long cook/fire chains and picks the nearest raw source
+  (`gather_berries`/`fish`/`hunt` → `eat`) while skipping penalized actions.
+  Cook/warm handlers refuel or relight stale/out/low campfires only after
+  walking into proximity (≤2.4 / ≤2.0 tiles) with carried wood, never
+  remotely. Legacy test exports: `createLifeMoveNavState`,
+  `advanceLifeMoveProgress`, `resetLifeMoveProgress`, `findLifeTilePath`,
+  `ISLAND_LIFE_EMERGENCY_EAT_HUNGER`, `ISLAND_LIFE_MOVE_STUCK_TICKS`.
+  Social layer: deterministic contextual Chinese `speech` events, bounded
+  `LifeBonds` (≤12, familiarity/trust/talks), metadata-preserving food sharing
+  conserving inventory and spoil/durability (`life-event` kind `share`).
+  Action events (`build`/`craft`/`cook`/`hunt`/`shelter`) carry stable `by`
+  islander ids plus `byName`; predation carries the wolf entity id and
+  `byName:"狼"`; death texts are `<name>倒下了` / `<species>倒下了` without an
+  English cause suffix (the web client appends the localized cause); unused
+  runtime knowledge fields were removed. Actions reuse existing
+  content/items (`ITEMS`, `RESOURCE_DEFS`, `Campfire`/`fireSystem`, spoil) and
+  `Campfire` for fires; shelters are kind `shelter` with
+  `LifeShelter { ownerId, capacity: 6 }`. Detailed tuning, actions, dialogue
+  and caveats (main island only/islet static, no corpse on death, legacy player
+  fish not consuming `LifeEcology.fish`, restore continuation caveat, 2-day
+  zero deaths not immortality, 5/10/20-day default probes 50/50 survivors with
+  0 NPC deaths; prior 10/20-day 47/50 with 3 starvation deaths were
+  movement-trap deaths fixed by A* + stuck detection + emergency eat; rabbits
+  97–107 / boars 34–53 food-limited below safety caps 110/55, wolves 8 by day
+  20; stone saturates ~96 by day 10) are in
+  [`docs/island-life.md`](island-life.md).
+- Guards replacing legacy survival logic when island-life is enabled:
+  `clockSystem` still runs clock/season/weather/tide but skips the daily legacy
+  ecology phase, daily rabbit/boar replenishment and migration/disease/wolf
+  night cycle; `resourcesSystem` skips timer respawns; `enemiesSystem` returns
+  early (replaced by `lifeAnimalSystem`); `survivalSystems` are followed by
+  `lifeEcologySystem`, `lifeAnimalSystem`, `lifeAgentSystem`.
+- Joins emit the normal `map`/`content` events; scenario `content` adds
+  `scenario` (`{id:"island-life",seed,mapSize,npcCount,ecologyGrid:64,
+  ecologyStepTicks:30}`) and `life` (`{goals,actions,buildings:{campfire,
+  shelter}}`). Broadcast events add `speech` and `life-event`; exact payloads
+  are listed under Events below and in [`docs/island-life.md`](island-life.md).
+- Snapshot metadata (`gameState`) is `{ scenario: "island-life", seed, mapSize,
+  npcCount, worldScale, isletSeed, isletWidth, isletHeight }`; mismatched
+  scenario/islet/scale config or missing `LifeEcology` fails restore
+  (`Island life snapshot config mismatch: ...`). Offline catch-up runs the base
+  survival offline evolution with `skipWildlife` and
+  `skipResourceTimerRespawn` while islanders/animals/ecology/NPC inventory
+  spoil/resource recovery stay frozen (no events); transient planner/target/
+  cooldown runtime is a `WeakMap` reset on restore/offline, while cumulative
+  counters persisted in `LifeEcology.stats` survive restore/offline and
+  `getIslandLifeStats` is read-only (never creates runtime); restored worlds
+  are deterministic relative to each other but continuation may differ
+  slightly from an uninterrupted run.
+- Clients/observer: `clients/web/index.html` shows a `岛民 N · 庇护所 N ·
+  篝火 N` life HUD chip (title averages/lit fires/animal counts), `LifeAgent`/
+  `LifeCreature` inspector details, speech log/bubbles and Chinese
+  `life-event` formatting (including missing cause labels `exhaustion` 力竭,
+  `food` 食物中毒, `boar` 野猪顶伤, `injury` 受伤, `oldAge` 自然衰老, `unknown`
+  原因不明 and preferring `p.byName` before resolving `by`), and suppresses the
+  island-town settlement chip in life mode; existing island-town rendering is
+  preserved. Observer reads the unchanged survival trace schema
+  (`meta.gameId: "survival-island-life"`; existing `villager`/`shelter`/
+  warmth etc. kinds). Headless lab: `pnpm sim:island-life` (default 2 days:
+  50/50 survivors, 0 deaths, ~0.56 ms/tick, 623 entities; metrics JSON also
+  exposes `actionFailures`, `actionTotals.refuels`, `animals.animalDrinks`/
+  `animals.animalHunts`; `--record` writes a normal survival JSONL trace and
+  failures exit 1 without `tracePath`; invalid args exit 2; no survivors exit
+  1). Default 5-, 10- and 20-day probes all keep 50/50 survivors and 0 NPC
+  deaths; rabbits/boars remain food-limited (97–107 / 34–53 over 2–20 days)
+  and wolves reach 8 by day 20. Bandwidth at default `VIEW_RADIUS=192`: comparable join
+  state/steady-state per active client (legacy full-upsert capture measured
+  ~189 KB initial / ~0.45 MB/s before the latest entity additions; re-measure
+  if bandwidth matters; lower `VIEW_RADIUS` or budget; Compose pins
+  `VIEW_RADIUS: "24"`). Full details and measured metrics:
+  [`docs/island-life.md`](island-life.md).
+
 ## World & map
 
 - Two spaces (`games/survival/map.ts`):
   - `DEFAULT_SPACE = "default"` (label `主岛`, or `希望岛` in the island-town
-    scenario): deterministic 64×64 tile island generated from fixed `MAP_SEED`
-    (`SURVIVAL_MAP`), unchanged layout in default survival; the scenario
-    replaces it with the generated square island (see above).
+    and island-life scenarios): deterministic 64×64 tile island generated from
+    fixed `MAP_SEED` (`SURVIVAL_MAP`), unchanged layout in default survival;
+    each scenario replaces it with its generated square island (see above).
   - `ISLET_SPACE = "islet"` (label `副岛`): deterministic 32×32 tile islet
     generated from fixed `ISLET_SEED` (`ISLET_MAP`, `generateIsletMap(seed)`)
     with the same noise/radial style: water border/coast, sand beach ring and
@@ -378,8 +514,8 @@ runs (single slow tick 89 ms on the join tick; several 50–90 ms spikes in
 chaos/auto-save runs), while steady-state p50/p95 stayed far below 50 ms.
 Deterministic parity is covered by
 `tests/survival/{lod,active-radius,perf-equivalence,world-scale}.test.ts` and
-the existing survival suite (260 tests across 23 files incl. LOD/scale and
-island-town additions).
+the existing survival suite (288 tests across 24 files incl. LOD/scale,
+island-town and island-life additions).
 
 Large-scale benchmark (`--entities 10000 --clients 32 --seconds 10 --json`,
 synthetic game) measured 203 ticks, p50 4.43 ms, p95 5.02 ms, max 27.3 ms,
@@ -478,6 +614,31 @@ These exist only in the scenario game (`survivalGame.components` = 30 when
   only, no ownerKey); campfires are ordinary `campfire` entities with
   `Campfire`.
 
+### Island-life scenario-only components and entity kinds
+
+These exist only when `SURVIVAL_SCENARIO=island-life`
+(`survivalGame.components` = 33 = 27 base + 6 life; `Villager` is reused from
+island-town; never in default `ALL_COMPONENTS`; `games/survival/island-life.ts`,
+details in [`docs/island-life.md`](island-life.md)):
+
+| Component | Shape | replicated | persist | cadence |
+|---|---|---|---|---|
+| `Villager` | `{ id: string; name: string; role: "settler" }` | `true` | `true` | every 4 ticks |
+| `LifeAgent` | `{ id, name, hunger, thirst, energy, warmth, social, health, goal, action }` (needs 0..100 satiety-style; goal/action codes) | `true` | `true` | every 4 ticks |
+| `LifeCreature` | `{ species: "rabbit" \| "boar" \| "wolf", energy, water, sex: "m" \| "f", ageTicks, cooldownUntilTick }` | `true` | `true` | every 4 ticks |
+| `LifeShelter` | `{ ownerId: string; capacity: number }` (6) | `true` | `true` | every 8 ticks |
+| `LifeBonds` | `{ bonds: Array<{ id, familiarity, trust, talks }> }` (≤12) | `false` | `true` | — |
+| `LifeEcology` | `{ width: 64; height: 64; grass: number[]; moisture: number[]; fish: number[]; stats?: LifeStatsCounters }` on the global `world` singleton (persisted cumulative counters survive restore/offline) | `false` | `true` | — |
+
+- `villager` — transform + `Villager` (id `islander-NNN`, name `岛民-NNN`,
+  role `settler`) + `Inventory` (8 slots, owner-only so unowned inventories are
+  not replicated) + `LifeAgent` + `LifeBonds`; no `PlayerInfo`/`Needs`/`Health`.
+- `shelter` — transform + `LifeShelter` (shared, owner always allowed, capacity
+  6); campfires are ordinary `campfire` entities with `Campfire` built lit.
+- `rabbit`/`boar`/`wolf` — existing kinds + `Health` + `LifeCreature` (energy/
+  water persisted to 3 decimals); islet rabbits/boars carry `LifeCreature` but
+  are not driven by `lifeAnimalSystem`; the 4 founder wolves are guaranteed 2m/2f.
+
 ## Content (`games/survival/content.ts`)
 
 Items (id, label, stack, kind, optional durability/spoil fields, effect):
@@ -545,7 +706,14 @@ island-town scenario only, the join `content` event uses
 `buildIslandTownContentPayload()` which adds `scenario`
 (`{ id: "island-town", seed, mapSize, npcCount, targets }`) and `buildings`
 (`TownBuildingDef[]` with `kind`, `label`, `cost`, `workTicks`, optional
-`capacity`, `description`); the default payload has neither key. `commands` is
+`capacity`, `description`); the default payload has neither key. In the
+island-life scenario only, the join `content` event uses
+`buildIslandLifeContentPayload()` which adds `scenario`
+(`{ id: "island-life", seed, mapSize, npcCount, ecologyGrid: 64,
+ecologyStepTicks: 30 }`) and `life` (`goals`, `actions`, `buildings`
+`{ campfire: { cost: { wood: 3, stone: 2 }, workTicks: 40 }, shelter: { cost:
+{ wood: 5, stone: 1 }, workTicks: 60, capacity: 6 } }`); the default payload
+has neither key and no new commands are added. `commands` is
 keyed by every registered key of `survivalCommands` with the exact same set (19
 commands): `move`, `gather`, `use`, `craft`, `place`, `plant`, `store`, `take`,
 `sethome`, `deconstruct`, `drink`, `attack`, `fish`, `say`, `refuel`, `loot`,
@@ -1911,6 +2079,20 @@ runtime state (gatherer targets/cooldowns, builder assignments, wander
 timers) resets. Scenario snapshot config mismatches fail restore before
 offline evolution runs.
 
+**Island-life scenario offline:** `advanceIslandLifeOffline` calls the base
+survival offline evolution with `skipWildlife: true` and
+`skipResourceTimerRespawn: true`, then drops the transient `LifeRuntime`
+WeakMap. Clock/season/weather/tide, crops, campfire fuel, corpse expiry,
+`PlayerInfo`-owned inventory spoil, chest spoil, offline night-survival
+progression and dead-player respawn still advance with no events; islanders
+(needs/plans/inventory), NPC inventory spoil, animals, `LifeEcology`, plant
+node recovery and all legacy daily ecology/wildlife/restock/timer respawns are
+frozen. Restored worlds are deterministic relative to each other but
+continuation may differ slightly from an uninterrupted run (transient planner/
+targets/cooldowns/failure penalties reset); cumulative counters persisted in
+`LifeEcology.stats` are frozen/kept through restore and offline. Snapshot
+config mismatches fail restore before offline evolution runs.
+
 ## Commands summary (client → server `command` name/payload)
 
 `move {dx,dy}`, `gather {target?}`, `use {slot}`, `craft {recipeId}`,
@@ -1977,6 +2159,8 @@ descriptions and payload field hints, is advertised machine-readably in the
 | `settlement-founded` | all (island-town scenario only) | `{ x, y, npcCount, targets: { campfire, shelter, storehouse, workshop } }` (once on the first scenario system tick) |
 | `construction-started` | all (island-town scenario only) | `{ entityId, id, kind, x, y, required, startedTick }` (`id` = `site-NNN`) |
 | `construction-completed` | all (island-town scenario only) | `{ entityId, siteEntityId, siteId, kind, x, y }` (`entityId` = final building, `siteEntityId` = removed site) |
+| `speech` | all (island-life scenario only) | `{ fromId, fromName, toId, toName, text, x, y, tick }` (deterministic contextual Chinese talk completion) |
+| `life-event` | all (island-life scenario only) | `{ kind, ...payload }`; kind ∈ `birth` (`{entityId,species,x,y,text}`), `death` (natural/injury animal deaths only: `{entityId,species,cause,x,y,text}`, text `野兔/野猪/狼倒下了`, cause `injury\|old_age\|starvation\|dehydration`; NPC `{entityId,name,cause,x,y,text}`, text `<name>倒下了` without English cause suffix, cause `dehydration\|starvation\|cold\|exhaustion\|food\|boar`; hunt/predation kills emit `hunt`/`predation` instead), `hunt` (`{entityId,species,name,by,byName,x,y,text}`), `predation` (`{entityId,species,by,byName,x,y,text}` with `by` wolf entity id and `byName:"狼"`), `build`/`shelter`/`craft`/`cook` (`{entityId,name,by,byName,x,y,text}`; `by` is stable `islander-NNN` id, `byName` display name), `share` (`{fromId,fromName,toId,toName,item,x?,y?,text}`); undefined keys omitted, plain JSON |
 
 ## System order (fixed)
 
@@ -2037,7 +2221,13 @@ descriptions and payload field hints, is advertised machine-readably in the
 Commands are drained by the kernel before systems run each tick. In the
 island-town scenario, `islandTownSystem` is appended after the base
 `survivalSystems` list (components `[...ALL_COMPONENTS, ...ISLAND_TOWN_COMPONENTS]`,
-systems `[...survivalSystems, islandTownSystem]`).
+systems `[...survivalSystems, islandTownSystem]`). In the island-life scenario,
+`lifeEcologySystem`, `lifeAnimalSystem` and `lifeAgentSystem` are appended in
+that order (`[...survivalSystems, ...islandLifeSystems]`; 33 components), while
+`clockSystem` skips the legacy daily ecology/wildlife/wolf cycle and keeps
+clock/season/weather/tide, `resourcesSystem` skips timer respawns, and
+`enemiesSystem` returns immediately. All other base systems (fire/crops/spoil/
+needs/movement/portal) remain active for players and shared structures.
 
 ## Validation checklist
 
@@ -2228,8 +2418,8 @@ systems `[...survivalSystems, islandTownSystem]`).
   outbreaks/deaths/recovered/birthsSuppressed; legacy fresh samples keep the
   original 4 per-space fields and `traceEcologyFromRaw` stays legacy-exact)
   and `runEvolutionSim` daily/summary additive metrics.
-  The survival suite was 21 test files / 239 tests at that point (now 23 files
-  / 260 tests with island-town); all pass alongside `typecheck`, `build`,
+  The survival suite was 21 test files / 239 tests at that point (now 24 files
+  / 288 tests with island-town and island-life); all pass alongside `typecheck`, `build`,
   trace/offline-advance/stability and persistence-policy suites.
 - Quests, achievements and factions (`tests/survival/quests-achievements-factions.test.ts`):
   content payload quests/achievements/factions/commands/fresh copies, component
@@ -2268,5 +2458,41 @@ systems `[...survivalSystems, islandTownSystem]`).
   two independent restores match, continuation to completion), offline freeze
   with base clock advancing and resume; snapshot config mismatch/shape
   validation (all gameState fields) and end-to-end `WorldHost` rejection.
+- Island-life scenario (`tests/survival/island-life.test.ts`, 28 tests in five
+  groups; full design in [`docs/island-life.md`](island-life.md)): activation/
+  config/components (default survival unchanged, game id/components/cadences/
+  snapshot hooks, custom life env + shared `希望岛` map + additive `scenario`/
+  `life` content, island-town still works, invalid env bounds rejected);
+  spawn/ecology initialization (50 safe deterministic islanders, bounded
+  4096-cell ecology, area-scaled rabbits/boars, exact `ISLAND_LIFE_WOLF_COUNT`
+  wolves); GOAP planner (fishing→cook→eat, aligned +1 gather yields and
+  refuel/relight plans from zero wood or with an unlit fire, cold→campfire→warm,
+  shelter, preconditions/effects/costs, empty plan, graceful `null`, trait
+  overrides); one-day live behavior (all actions incl. events/bonds,
+  `by` stable ids + `byName` on action events, `byName:"狼"` predation, no
+  drink/craft/build failures, animalDrinks/animalHunts/grazes, plain JSON;
+  campfire refuel/relight covered in the regression group);
+  no-magic-restock/timer-respawn checks (berry neighbor recovery and seed-bank
+  fallback, stone deferred scree recovery, finite iron/driftwood, no legacy
+  restock events); NPC death (health 0, plain-JSON death, text `<name>倒下了`,
+  cause/stats); determinism/snapshot/offline (exact `gameState`/all mismatch +
+  shape rejections, `WorldHost` roundtrip preserving `LifeEcology.stats`
+  counters, offline freeze of agents/creatures/ecology/stats while base clock/
+  crop/campfire advance with zero events, end-to-end mismatch rejection);
+  50-islander per-tick budget; headless sim defaults/metrics/exit semantics and
+  `--record` trace (`meta.gameId: "survival-island-life"`). Regression group:
+  exact water-access target geometry for every land cell + all stop-range
+  arrivals; fractional animal energy/water persistence + boar drinking;
+  dehydration/starvation deaths + wolf predation energy gain; exhaustion damage
+  at energy 0; refuel/relight unlit campfire and warm up; metadata-preserving
+  food sharing (earliest spoil kept, counts conserved); observation-only
+  `getIslandLifeStats` with fresh/restored twin determinism; progress-based
+  movement stuck detection despite jitter; tide-safe A* path around water and
+  off floodable shore; emergency raw-food eating at critical hunger surviving
+  the shore trap; proximity-only campfire relight/refuel for cook and warm;
+  10-day default viability regression (day 5/day 10 starvation 0, survivors
+  ≥48/≥47 (actual 50), no dehydration deaths, animals/births/predation/
+  animalDrinks, refuels/cooks, berry/tree/stone recovery and remaining nodes,
+  zero drink/craft/build failures). Full suite now 103 files / 1054 tests.
 - At least one real WebSocket e2e test with two participants on `survivalGame`
   (join, map/content events, visibility, chat, gather/craft, save/restart resume).

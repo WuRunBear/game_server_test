@@ -160,8 +160,22 @@ function respawnOfflineDeadPlayers(world: World, toTick: number): void {
 // Main offline evolution
 // ---------------------------------------------------------------------------
 
+export interface SurvivalOfflineOptions {
+  /**
+   * Skip timer resource respawns and the daily legacy ecology/wildlife/wolf
+   * cycle (used by the island-life scenario, whose ecology and animals stay
+   * frozen offline while crops, campfires, spoil and players still advance).
+   */
+  readonly skipWildlife?: boolean;
+  readonly skipResourceTimerRespawn?: boolean;
+}
+
 /** Advance all survival world state in closed form from ctx.fromTick to ctx.toTick. */
-export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext): void {
+export function advanceSurvivalOffline(
+  world: World,
+  ctx: OfflineAdvanceContext,
+  options: SurvivalOfflineOptions = {},
+): void {
   const fromTick = Number.isFinite(ctx.fromTick) ? Math.floor(ctx.fromTick) : 0;
   const toTick = Number.isFinite(ctx.toTick) ? Math.floor(ctx.toTick) : fromTick;
   if (toTick <= fromTick) return;
@@ -184,14 +198,16 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
   }
 
   // 2. Resources, crops, campfires, corpses, dead players.
-  for (const eid of world.query(ResourceNode)) {
-    const node = world.getComponent(eid, ResourceNode);
-    if (!node) continue;
-    if (node.remaining <= 0 && node.respawnAtTick > 0 && node.respawnAtTick <= toTick) {
-      const kind = world.getKind(eid);
-      if (!isResourceKind(kind)) continue;
-      const def = RESOURCE_DEFS[kind];
-      world.setComponent(eid, ResourceNode, { remaining: def.max, respawnAtTick: 0 });
+  if (!options.skipResourceTimerRespawn) {
+    for (const eid of world.query(ResourceNode)) {
+      const node = world.getComponent(eid, ResourceNode);
+      if (!node) continue;
+      if (node.remaining <= 0 && node.respawnAtTick > 0 && node.respawnAtTick <= toTick) {
+        const kind = world.getKind(eid);
+        if (!isResourceKind(kind)) continue;
+        const def = RESOURCE_DEFS[kind];
+        world.setComponent(eid, ResourceNode, { remaining: def.max, respawnAtTick: 0 });
+      }
     }
   }
 
@@ -240,7 +256,10 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
   }
 
   // Spoil perishables in player inventories at toTick (no notices/events).
+  // In island-life mode (skipWildlife) NPC inventories stay frozen offline;
+  // only owned player inventories (PlayerInfo) continue spoiling.
   for (const eid of world.query(Inventory)) {
+    if (options.skipWildlife && !world.hasComponent(eid, PlayerInfo)) continue;
     const inventory = world.getComponent(eid, Inventory);
     if (!inventory || !Array.isArray(inventory.slots)) continue;
     const result = spoilSlotsAt(inventory.slots, toTick);
@@ -270,6 +289,10 @@ export function advanceSurvivalOffline(world: World, ctx: OfflineAdvanceContext)
   respawnOfflineDeadPlayers(world, toTick);
 
   if (worldEid === undefined) return;
+  // Island-life freezes ecology, wildlife and NPC state offline. Base clock,
+  // season, weather, tide, crops, campfires, spoil and player progression above
+  // still advance.
+  if (options.skipWildlife) return;
   // Old snapshots without Ecology get fresh defaults before any daily step.
   ensureEcology(world, worldEid);
 

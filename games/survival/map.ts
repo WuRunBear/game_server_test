@@ -7,7 +7,12 @@
  */
 import { tideAtTick } from "./tide.js";
 import { PORTAL_SAFE_DISTANCE } from "./portals.js";
-import { ISLAND_TOWN_CONFIG, ISLAND_TOWN_ENABLED } from "./scenario-config.js";
+import {
+  ISLAND_LIFE_CONFIG,
+  ISLAND_LIFE_ENABLED,
+  ISLAND_TOWN_CONFIG,
+  ISLAND_TOWN_ENABLED,
+} from "./scenario-config.js";
 
 // ---------------------------------------------------------------------------
 // Environment configuration (read once at module load)
@@ -127,15 +132,19 @@ export const LOD_LINGER_TICKS = resolveLodLingerTicks();
 
 export const MAP_WIDTH = ISLAND_TOWN_ENABLED
   ? ISLAND_TOWN_CONFIG.mapSize
-  : Math.max(32, Math.round(BASE_MAP_SIZE * WORLD_SCALE));
+  : ISLAND_LIFE_ENABLED
+    ? ISLAND_LIFE_CONFIG.mapSize
+    : Math.max(32, Math.round(BASE_MAP_SIZE * WORLD_SCALE));
 export const MAP_HEIGHT = MAP_WIDTH;
 export const MAP_SEED = ISLAND_TOWN_ENABLED
   ? ISLAND_TOWN_CONFIG.seed
-  : resolveSeed(
-      "SURVIVAL_MAP_SEED",
-      process.env.SURVIVAL_MAP_SEED,
-      DEFAULT_MAP_SEED,
-    );
+  : ISLAND_LIFE_ENABLED
+    ? ISLAND_LIFE_CONFIG.seed
+    : resolveSeed(
+        "SURVIVAL_MAP_SEED",
+        process.env.SURVIVAL_MAP_SEED,
+        DEFAULT_MAP_SEED,
+      );
 
 export const ISLET_WIDTH = Math.max(16, Math.round(BASE_ISLET_SIZE * WORLD_SCALE));
 export const ISLET_HEIGHT = ISLET_WIDTH;
@@ -163,9 +172,12 @@ export const ISLET_SPACE = "islet";
 export const SPACE_IDS: readonly string[] = Object.freeze([DEFAULT_SPACE, ISLET_SPACE]);
 /** Chinese display name of the main island in the island-town scenario. */
 export const ISLAND_TOWN_SPACE_NAME = "希望岛";
+/** Chinese display name of the main island in the island-life scenario. */
+export const ISLAND_LIFE_SPACE_NAME = "希望岛";
+const SCENARIO_MAP_ENABLED = ISLAND_TOWN_ENABLED || ISLAND_LIFE_ENABLED;
 /** Chinese display labels for map payloads. */
 export const SPACE_NAMES: Readonly<Record<string, string>> = Object.freeze({
-  [DEFAULT_SPACE]: ISLAND_TOWN_ENABLED ? ISLAND_TOWN_SPACE_NAME : "主岛",
+  [DEFAULT_SPACE]: SCENARIO_MAP_ENABLED ? ISLAND_TOWN_SPACE_NAME : "主岛",
   [ISLET_SPACE]: "副岛",
 });
 export const SPACE_LABELS = SPACE_NAMES;
@@ -288,6 +300,9 @@ export function generateMap(seed: number = MAP_SEED): IslandMap {
   if (ISLAND_TOWN_ENABLED) {
     return generateIslandTownMap(seed, ISLAND_TOWN_CONFIG.mapSize);
   }
+  if (ISLAND_LIFE_ENABLED) {
+    return generateIslandLifeMap(seed, ISLAND_LIFE_CONFIG.mapSize);
+  }
   const width = MAP_WIDTH;
   const height = MAP_HEIGHT;
   const factor = Math.min(width, height) / BASE_MAP_SIZE;
@@ -397,6 +412,18 @@ export function generateIslandTownMap(
   }
 
   return { width, height, tiles };
+}
+
+/**
+ * Generate the deterministic island-life scenario map. Shares the clean
+ * two-lobed island generator with the island-town scenario so both scenarios
+ * use the same named island (`希望岛`) while keeping independent configs.
+ */
+export function generateIslandLifeMap(
+  seed: number = MAP_SEED,
+  size: number = ISLAND_LIFE_CONFIG.mapSize,
+): IslandMap {
+  return generateIslandTownMap(seed, size);
 }
 
 /**

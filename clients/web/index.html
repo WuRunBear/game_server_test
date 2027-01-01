@@ -107,6 +107,8 @@
   #hud-region { color: #ddd6fe; font-weight: 700; }
   #hud-town-chip { border-color: rgba(52, 211, 153, 0.4); background: rgba(12, 44, 38, 0.55); }
   #hud-town { color: #a7f3d0; font-weight: 600; }
+  #hud-life-chip { border-color: rgba(251, 191, 36, 0.4); background: rgba(49, 32, 12, 0.55); }
+  #hud-life { color: #fde68a; font-weight: 600; }
   .region-label { color: #a5b4fc; }
 
   /* ---------- Layout ---------- */
@@ -602,6 +604,7 @@
   .log-info { color: #93c5fd; }
   .log-warn { color: #fca5a5; }
   .log-event { color: #9fb2cf; }
+  .log-speech { color: #fde68a; }
   .log-chat .log-from { color: #fcd34d; font-weight: 600; }
   .log-chat .log-text { color: #e8eef9; }
   .chat-form { display: flex; gap: 6px; margin-top: 8px; }
@@ -774,6 +777,7 @@
     <div class="hud-group" role="group" aria-label="世界状态">
       <div class="hud-chip" id="hud-region-chip" title="当前所在区域"><span class="region-label">区域</span><span class="sep region-sep">·</span><span id="hud-region">主岛</span></div>
       <div class="hud-chip hidden" id="hud-town-chip" title="聚落：村民与建筑统计"><span>聚落</span><span class="sep">·</span><span id="hud-town">—</span></div>
+      <div class="hud-chip hidden" id="hud-life-chip" title="海岛生存：岛民与生存状态"><span>海岛</span><span class="sep">·</span><span id="hud-life">—</span></div>
       <div class="hud-chip hidden" id="hud-achievement-chip" title="已解锁成就"><span class="ach-chip-icon" aria-hidden="true">★</span><span>成就</span><span id="hud-achievements">0/0</span></div>
       <div class="hud-chip" id="hud-clock" title="世界时钟、季节、天气与潮汐（WorldClock / Season / Weather / Tide）">
         <span id="hud-time">--:--</span><span class="sep">·</span><span id="hud-day">第 — 天</span><span class="sep">·</span><span id="hud-season">季节 —</span><span class="sep">·</span><span id="hud-phase">—</span><span class="sep">·</span><span id="hud-weather">天气 —</span><span class="sep">·</span><span id="hud-tide">潮汐 —</span>
@@ -1021,6 +1025,128 @@
     settler: "#38bdf8"
   };
   var VILLAGER_ROLE_DEFAULT_COLOR = "#2dd4bf";
+  var LIFE_GOAL_LABELS = {
+    eat: "进食",
+    drink: "饮水",
+    rest: "休息",
+    warm: "取暖",
+    socialize: "社交",
+    shelter: "寻求庇护",
+    idle: "空闲",
+    gather: "采集",
+    fish: "钓鱼",
+    hunt: "狩猎",
+    build: "建造",
+    craft: "制作",
+    share: "分享",
+    cook: "烹饪",
+    explore: "探索",
+    flee: "逃跑",
+    heal: "治疗"
+  };
+  var LIFE_ACTION_LABELS = {
+    moving: "移动",
+    gathering: "采集",
+    fishing: "钓鱼",
+    hunting: "狩猎",
+    cooking: "烹饪",
+    building: "建造",
+    talking: "交谈",
+    eating: "进食",
+    drinking: "饮水",
+    resting: "休息",
+    warming: "取暖",
+    idle: "空闲",
+    crafting: "制作",
+    sharing: "分享",
+    sheltering: "避护",
+    socializing: "社交",
+    fleeing: "逃跑",
+    wandering: "闲逛",
+    gather: "采集",
+    craft: "制作",
+    share: "分享",
+    shelter: "避护",
+    talk: "交谈",
+    eat: "进食",
+    drink: "饮水",
+    warm: "取暖",
+    rest: "休息",
+    gather_berries: "采浆果",
+    gather_wood: "采木材",
+    gather_stone: "采石头",
+    gather_herb: "采草药",
+    craft_spear: "制作长矛",
+    craft_fishing_rod: "制作鱼竿",
+    build_campfire: "搭建篝火",
+    build_shelter: "搭建庇护所",
+    warm_up: "烤火取暖",
+    warm_up_shelter: "躲进庇护所取暖",
+    eat_berries: "吃浆果",
+    eat_raw: "生吃食物",
+    eat: "进食",
+    drink: "饮水",
+    fish: "钓鱼",
+    hunt: "狩猎",
+    cook: "烹饪",
+    rest: "休息",
+    socialize: "社交",
+    heal: "用草药疗伤"
+  };
+  var LIFE_SPECIES_LABELS = {
+    rabbit: "野兔",
+    boar: "野猪",
+    wolf: "狼"
+  };
+  var LIFE_EVENT_KIND_LABELS = {
+    birth: "出生",
+    death: "离世",
+    hunt: "狩猎",
+    predation: "捕食",
+    build: "建造",
+    craft: "制作",
+    share: "分享",
+    cook: "烹饪",
+    shelter: "庇护",
+    gather: "采集",
+    fish: "钓鱼",
+    harvest: "收获",
+    plant: "种植",
+    eat: "进食",
+    drink: "饮水",
+    rest: "休息",
+    warm: "取暖",
+    socialize: "社交",
+    talk: "对话",
+    trade: "交易",
+    attack: "攻击",
+    flee: "逃跑"
+  };
+  var LIFE_CAUSE_LABELS = {
+    starvation: "饥饿",
+    hunger: "饥饿",
+    thirst: "口渴",
+    dehydration: "脱水",
+    cold: "寒冷",
+    exposure: "失温",
+    old_age: "自然衰老",
+    age: "自然衰老",
+    illness: "疾病",
+    disease: "疾病",
+    attack: "袭击",
+    attacked: "袭击",
+    hunted: "被捕猎",
+    predation: "被捕食",
+    predator: "被捕食",
+    drowning: "溺水",
+    accident: "意外",
+    exhaustion: "力竭",
+    food: "食物中毒",
+    boar: "野猪顶伤",
+    injury: "受伤",
+    oldAge: "自然衰老",
+    unknown: "原因不明"
+  };
   var HOVER_KINDS = {
     villager: true,
     "construction-site": true,
@@ -1122,6 +1248,8 @@
     hudRegion: $("hud-region"),
     hudTownChip: $("hud-town-chip"),
     hudTown: $("hud-town"),
+    hudLifeChip: $("hud-life-chip"),
+    hudLife: $("hud-life"),
     hudTime: $("hud-time"),
     hudDay: $("hud-day"),
     hudSeason: $("hud-season"),
@@ -1224,6 +1352,8 @@
     lastIntent: { dx: 0, dy: 0 },
     hover: null,
     townCounts: null,
+    lifeCounts: null,
+    speechBubbles: [],
     pingTimer: null,
     requestSeq: 0,
     pendingRequests: new Map(),
@@ -1291,6 +1421,8 @@
       state.lastDead ? "角色已倒下，等待重生。" : (state.joined ? "角色存活。" : "尚未加入世界。")
     ];
     if (placement) parts.push(placement);
+    var lifeText = lifeSummaryText(state.lifeCounts);
+    if (lifeText) parts.push("海岛：" + lifeText + "。");
     var townText = townSummaryText(state.townCounts);
     if (townText) parts.push("聚落：" + townText + "。");
     parts.push("键盘操作：WASD 或方向键移动；E 采集；F 攻击；R 喝水；Y 钓鱼；G 搜刮；T 添柴；H 设置重生点；X 拆除；Q 任务；B 阵营；Esc 取消放置或种植。");
@@ -1299,7 +1431,7 @@
   }
 
   function emptyContent() {
-    return { items: {}, recipes: [], trades: [], quests: [], achievements: [], factions: [] };
+    return { items: {}, recipes: [], trades: [], quests: [], achievements: [], factions: [], scenario: null, buildings: [] };
   }
 
   function newProgressionState() {
@@ -1327,6 +1459,12 @@
     var n = Number(value);
     if (!Number.isFinite(n)) return "—";
     return String(Math.round(n * 100) / 100);
+  }
+
+  function finiteNumber(value) {
+    if (value === null || value === undefined || value === "") return null;
+    var n = Number(value);
+    return Number.isFinite(n) ? n : null;
   }
 
   function shortId(id) {
@@ -1607,6 +1745,76 @@
     };
   }
 
+  function lifeAgentInfo(ent) {
+    var c = comp(ent, "LifeAgent");
+    if (!c) return null;
+    return {
+      id: typeof c.id === "string" ? cleanText(c.id, 24) : "",
+      name: typeof c.name === "string" ? cleanText(c.name, 24) : "",
+      hunger: finiteNumber(c.hunger),
+      thirst: finiteNumber(c.thirst),
+      energy: finiteNumber(c.energy),
+      warmth: finiteNumber(c.warmth),
+      social: finiteNumber(c.social),
+      health: finiteNumber(c.health),
+      goal: typeof c.goal === "string" ? cleanText(c.goal, 32) : "",
+      action: typeof c.action === "string" ? cleanText(c.action, 32) : ""
+    };
+  }
+
+  function lifeCreatureInfo(ent) {
+    var c = comp(ent, "LifeCreature");
+    if (!c) return null;
+    var sexRaw = c.sex;
+    var sex = typeof sexRaw === "string" ? cleanText(sexRaw, 16)
+      : (sexRaw === null || sexRaw === undefined ? "" : cleanText(String(sexRaw), 16));
+    return {
+      species: typeof c.species === "string" ? cleanText(c.species, 24) : "",
+      energy: finiteNumber(c.energy),
+      water: finiteNumber(c.water),
+      sex: sex,
+      ageTicks: finiteNumber(c.ageTicks),
+      cooldownUntilTick: finiteNumber(c.cooldownUntilTick)
+    };
+  }
+
+  function lifeCodeLabel(raw, labels, maxLen) {
+    var s = typeof raw === "string" ? raw.trim() : (raw === null || raw === undefined ? "" : String(raw).trim());
+    if (!s) return "未知";
+    var key = s.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(labels, key)) return labels[key];
+    return cleanText(s, maxLen || 20) || "未知";
+  }
+
+  function lifeSpeciesLabel(raw) {
+    var s = typeof raw === "string" ? raw.trim() : "";
+    if (!s) return "";
+    var key = s.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(LIFE_SPECIES_LABELS, key)) return LIFE_SPECIES_LABELS[key];
+    return cleanText(kindLabel(s), 20);
+  }
+
+  function lifeSexLabel(raw) {
+    if (raw === null || raw === undefined) return "";
+    var s = typeof raw === "string" ? raw.trim() : String(raw).trim();
+    if (!s) return "";
+    var key = s.toLowerCase();
+    if (key === "m" || key === "male" || key === "雄" || key === "雄性" || key === "公") return "雄性";
+    if (key === "f" || key === "female" || key === "雌" || key === "雌性" || key === "母") return "雌性";
+    return cleanText(s, 12);
+  }
+
+  function lifeNeedText(value) {
+    return value === null || value === undefined ? "—" : fmtNum(value);
+  }
+
+  function lifeScenarioId() {
+    var sc = state.content && state.content.scenario &&
+      typeof state.content.scenario === "object" && !Array.isArray(state.content.scenario)
+      ? state.content.scenario : null;
+    return sc && typeof sc.id === "string" ? sc.id : "";
+  }
+
   function constructionInfo(ent) {
     var c = comp(ent, "ConstructionSite");
     var kind = c && typeof c.kind === "string" && c.kind ? cleanText(c.kind, 24) : "";
@@ -1645,8 +1853,10 @@
       total: 0,
       authoritative: false
     };
+    var lifeActive = lifeScenarioId() === "island-life";
     state.entities.forEach(function (ent) {
       if (!ent || typeof ent.kind !== "string") return;
+      if (!lifeActive && (comp(ent, "LifeAgent") || comp(ent, "LifeCreature"))) lifeActive = true;
       if (ent.kind === "villager") {
         counts.villagers += 1;
         counts.visibleVillagers += 1;
@@ -1669,6 +1879,27 @@
         counts.buildings += 1;
       }
     });
+    // Island-life uses its own compact HUD chip instead of the town/settlement chip.
+    if (lifeActive) {
+      return {
+        villagers: 0,
+        visibleVillagers: 0,
+        rolePartial: false,
+        gatherers: 0,
+        builders: 0,
+        settlers: 0,
+        constructionSites: 0,
+        visibleSites: 0,
+        campfires: 0,
+        shelters: 0,
+        storehouses: 0,
+        workshops: 0,
+        buildings: 0,
+        total: 0,
+        authoritative: false,
+        lifeActive: true
+      };
+    }
     // Settlement is a replicated world singleton: authoritative totals even
     // when AOI only includes part of the island (campfires included).
     var settlement = comp(worldEntity(), "Settlement");
@@ -1730,6 +1961,108 @@
       "（篝火 " + counts.campfires + " · 庇护所 " + counts.shelters +
       " · 仓库 " + counts.storehouses + " · 工坊 " + counts.workshops + "）";
     el.hudTownChip.title = title;
+  }
+
+  function computeLifeCounts() {
+    var counts = {
+      active: false,
+      scenarioId: lifeScenarioId(),
+      villagers: 0,
+      agents: 0,
+      animals: 0,
+      creatures: 0,
+      shelters: 0,
+      campfires: 0,
+      litCampfires: 0,
+      species: {},
+      hungerSum: 0, hungerN: 0,
+      thirstSum: 0, thirstN: 0,
+      energySum: 0, energyN: 0,
+      warmthSum: 0, warmthN: 0,
+      socialSum: 0, socialN: 0,
+      healthSum: 0, healthN: 0
+    };
+    state.entities.forEach(function (ent) {
+      if (!ent || typeof ent.kind !== "string") return;
+      var life = comp(ent, "LifeAgent");
+      var creature = comp(ent, "LifeCreature");
+      if (life) {
+        counts.agents += 1;
+        var h = finiteNumber(life.hunger);
+        if (h !== null) { counts.hungerSum += h; counts.hungerN += 1; }
+        var t = finiteNumber(life.thirst);
+        if (t !== null) { counts.thirstSum += t; counts.thirstN += 1; }
+        var e = finiteNumber(life.energy);
+        if (e !== null) { counts.energySum += e; counts.energyN += 1; }
+        var w = finiteNumber(life.warmth);
+        if (w !== null) { counts.warmthSum += w; counts.warmthN += 1; }
+        var s = finiteNumber(life.social);
+        if (s !== null) { counts.socialSum += s; counts.socialN += 1; }
+        var hp = finiteNumber(life.health);
+        if (hp !== null) { counts.healthSum += hp; counts.healthN += 1; }
+      }
+      if (ent.kind === "villager") counts.villagers += 1;
+      else if (ent.kind === "shelter") counts.shelters += 1;
+      else if (ent.kind === "campfire") {
+        counts.campfires += 1;
+        var fire = comp(ent, "Campfire");
+        if (fire && fire.lit === true) counts.litCampfires += 1;
+      }
+      if (creature) counts.creatures += 1;
+      if (creature || ent.kind === "boar" || ent.kind === "wolf" || ent.kind === "rabbit") {
+        counts.animals += 1;
+        var spRaw = creature && typeof creature.species === "string" && creature.species.trim()
+          ? cleanText(creature.species, 16).toLowerCase()
+          : ent.kind;
+        if (spRaw) counts.species[spRaw] = (counts.species[spRaw] || 0) + 1;
+      }
+    });
+    counts.active = counts.scenarioId === "island-life" || counts.agents > 0 || counts.creatures > 0;
+    return counts;
+  }
+
+  function lifeAvgText(sum, n) {
+    return n > 0 ? String(Math.round(sum / n)) : "—";
+  }
+
+  function lifeSummaryText(counts) {
+    if (!counts || !counts.active) return "";
+    return "岛民 " + counts.villagers + " · 庇护所 " + counts.shelters + " · 篝火 " + counts.campfires;
+  }
+
+  function updateLifeHud() {
+    var counts = computeLifeCounts();
+    state.lifeCounts = counts;
+    if (!el.hudLifeChip || !el.hudLife) return;
+    if (!counts.active) {
+      el.hudLife.textContent = "—";
+      el.hudLifeChip.classList.add("hidden");
+      el.hudLifeChip.title = "海岛生存：岛民与生存状态";
+      return;
+    }
+    el.hudLife.textContent = lifeSummaryText(counts);
+    el.hudLifeChip.classList.remove("hidden");
+    var titleParts = ["海岛生存：岛民 " + counts.villagers];
+    if (counts.agents > 0) {
+      titleParts.push("需求均值：饥饿 " + lifeAvgText(counts.hungerSum, counts.hungerN) +
+        " · 口渴 " + lifeAvgText(counts.thirstSum, counts.thirstN) +
+        " · 精力 " + lifeAvgText(counts.energySum, counts.energyN) +
+        " · 温暖 " + lifeAvgText(counts.warmthSum, counts.warmthN) +
+        " · 社交 " + lifeAvgText(counts.socialSum, counts.socialN) +
+        " · 健康 " + lifeAvgText(counts.healthSum, counts.healthN));
+    }
+    titleParts.push("庇护所 " + counts.shelters);
+    titleParts.push("篝火 " + counts.campfires + (counts.litCampfires > 0 ? "（点燃 " + counts.litCampfires + "）" : ""));
+    if (counts.animals > 0) {
+      var spParts = [];
+      var spKeys = Object.keys(counts.species);
+      for (var i = 0; i < spKeys.length; i += 1) {
+        var spKey = spKeys[i];
+        spParts.push((lifeSpeciesLabel(spKey) || spKey) + " " + counts.species[spKey]);
+      }
+      titleParts.push("动物 " + counts.animals + (spParts.length > 0 ? "（" + spParts.join(" · ") + "）" : ""));
+    }
+    el.hudLifeChip.title = titleParts.join(" · ");
   }
 
   function findNearbyTrader() {
@@ -1923,8 +2256,20 @@
     if (!Number.isFinite(id)) return "未知";
     if (state.ownEntityId !== null && id === state.ownEntityId) return "你";
     var ent = state.entities.get(id);
+    if (!ent) return "实体#" + id;
     var info = comp(ent, "PlayerInfo");
     if (info && typeof info.name === "string" && info.name.trim()) return cleanText(info.name, 24);
+    var life = comp(ent, "LifeAgent");
+    if (life && typeof life.name === "string" && life.name.trim()) return cleanText(life.name, 24);
+    if (life && typeof life.id === "string" && life.id.trim()) return cleanText(life.id, 24);
+    var villager = comp(ent, "Villager");
+    if (villager && typeof villager.name === "string" && villager.name.trim()) return cleanText(villager.name, 24);
+    var trader = comp(ent, "Trader");
+    if (trader && typeof trader.name === "string" && trader.name.trim()) return cleanText(trader.name, 24);
+    var creature = comp(ent, "LifeCreature");
+    if (creature && typeof creature.species === "string" && creature.species.trim()) {
+      return lifeSpeciesLabel(creature.species);
+    }
     return "实体#" + id;
   }
 
@@ -2210,6 +2555,8 @@
     state.lastIntent = { dx: 0, dy: 0 };
     state.hover = null;
     state.townCounts = null;
+    state.lifeCounts = null;
+    state.speechBubbles = [];
     state.lastInvSig = "";
     state.lastCraftSig = "";
     state.lastChestSig = "";
@@ -2296,6 +2643,8 @@
     state.lastIntent = { dx: 0, dy: 0 };
     state.hover = null;
     state.townCounts = null;
+    state.lifeCounts = null;
+    state.speechBubbles = [];
     state.lastInvSig = "";
     state.lastCraftSig = "";
     state.lastChestSig = "";
@@ -2946,13 +3295,18 @@
     var quests = parseQuestDefs(p.quests);
     var achievements = parseAchievementDefs(p.achievements);
     var factions = parseFactionDefs(p.factions);
+    var scenario = p.scenario && typeof p.scenario === "object" && !Array.isArray(p.scenario)
+      ? p.scenario : null;
+    var buildings = Array.isArray(p.buildings) ? p.buildings : [];
     state.content = {
       items: items,
       recipes: recipes,
       trades: trades,
       quests: quests,
       achievements: achievements,
-      factions: factions
+      factions: factions,
+      scenario: scenario,
+      buildings: buildings
     };
     state.contentVersion += 1;
     addLog("info", "内容数据已载入：" + Object.keys(items).length + " 种物品，" + recipes.length + " 条配方" +
@@ -2998,6 +3352,169 @@
       (spawned > 0 ? "（新增 " + spawned + " 只）" : "");
   }
 
+  function eventPositionText(p) {
+    var x = finiteNumber(p.x);
+    var y = finiteNumber(p.y);
+    if (x === null || y === null) return "";
+    return "（" + fmtNum(x) + ", " + fmtNum(y) + "）";
+  }
+
+  function speechActorName(nameRaw, idRaw, fallbackPrefix) {
+    if (typeof nameRaw === "string" && nameRaw.trim()) return cleanText(nameRaw, 24);
+    if (idRaw !== undefined && idRaw !== null && idRaw !== "") {
+      var rawText = String(idRaw).trim();
+      var idNum = finiteNumber(idRaw);
+      if (idNum !== null) {
+        var ent = state.entities.get(idNum);
+        if (ent) {
+          var resolved = entityDisplayName(idNum);
+          if (resolved && resolved !== "实体#" + idNum) return resolved;
+        }
+        if (!/^-?\d+$/.test(rawText)) return cleanText(rawText, 24);
+        return (fallbackPrefix || "岛民") + " #" + rawText;
+      }
+      if (rawText) return cleanText(rawText, 24);
+    }
+    return "未知";
+  }
+
+  function lifeEventSubject(p) {
+    if (typeof p.name === "string" && p.name.trim()) return cleanText(p.name, 24);
+    if (typeof p.species === "string" && p.species.trim()) return lifeSpeciesLabel(p.species);
+    var eid = finiteNumber(p.entityId);
+    if (eid !== null) return entityDisplayName(eid);
+    return "";
+  }
+
+  function lifeEventActor(raw) {
+    if (raw === null || raw === undefined) return "";
+    if (typeof raw === "number") return Number.isFinite(raw) ? entityDisplayName(raw) : "";
+    if (typeof raw === "string") {
+      var s = raw.trim();
+      if (!s) return "";
+      var byKey = s.toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(LIFE_SPECIES_LABELS, byKey)) return LIFE_SPECIES_LABELS[byKey];
+      if (/^\d+$/.test(s)) {
+        var id = Number(s);
+        var resolved = entityDisplayName(id);
+        if (resolved && resolved !== "实体#" + id) return resolved;
+      }
+      // Life events carry stable agent ids (e.g. "islander-047") in `by`.
+      var named = null;
+      state.entities.forEach(function (ent) {
+        if (named || !ent) return;
+        var la = comp(ent, "LifeAgent");
+        if (la && la.id === s && typeof la.name === "string" && la.name) { named = la.name; return; }
+        var vi = comp(ent, "Villager");
+        if (vi && vi.id === s && typeof vi.name === "string" && vi.name) named = vi.name;
+      });
+      if (named) return cleanText(named, 24);
+      return cleanText(s, 24);
+    }
+    return "";
+  }
+
+  function formatLifeEvent(p) {
+    var kindRaw = typeof p.kind === "string" ? p.kind.trim() : "";
+    var kindKey = kindRaw.toLowerCase();
+    var kindText = kindRaw
+      ? (Object.prototype.hasOwnProperty.call(LIFE_EVENT_KIND_LABELS, kindKey)
+        ? LIFE_EVENT_KIND_LABELS[kindKey] : cleanText(kindRaw, 20))
+      : "";
+    var subject = lifeEventSubject(p);
+    var byName = typeof p.byName === "string" && p.byName.trim()
+      ? cleanText(p.byName.trim(), 24)
+      : lifeEventActor(p.by);
+    var causeRaw = typeof p.cause === "string" ? p.cause.trim() : "";
+    var causeKey = causeRaw.toLowerCase();
+    var causeText = causeRaw
+      ? (Object.prototype.hasOwnProperty.call(LIFE_CAUSE_LABELS, causeKey)
+        ? LIFE_CAUSE_LABELS[causeKey] : cleanText(causeRaw, 24))
+      : "";
+    var pos = eventPositionText(p);
+    var body = typeof p.text === "string" ? cleanText(p.text, 220) : "";
+    if (!body) {
+      switch (kindKey) {
+        case "birth":
+          body = subject ? subject + " 出生了" : "新生命诞生了";
+          break;
+        case "death":
+          body = (subject || "岛民") + " 离世了" + (causeText ? "（死因：" + causeText + "）" : "");
+          break;
+        case "hunt":
+          if (byName && subject) body = byName + " 猎获了 " + subject;
+          else if (byName) body = byName + " 猎获了猎物";
+          else if (subject) body = subject + " 被猎获";
+          else body = "发生了狩猎";
+          break;
+        case "predation":
+          if (byName && subject) body = byName + " 捕食了 " + subject;
+          else if (byName) body = byName + " 捕食了猎物";
+          else if (subject) body = subject + " 被捕食";
+          else body = "发生了捕食";
+          break;
+        case "build":
+          body = (subject ? subject + " " : "") + "完成了建造";
+          break;
+        case "craft":
+          body = (subject ? subject + " " : "") + "完成了制作";
+          break;
+        case "share":
+          if (byName && subject && byName !== subject) body = byName + " 与 " + subject + " 分享了物资";
+          else body = (subject || byName || "岛民") + " 分享了物资";
+          break;
+        case "cook":
+          body = (subject || byName || "岛民") + " 烹饪了食物";
+          break;
+        case "shelter":
+          body = (subject || byName || "岛民") + " 进入了庇护所";
+          break;
+        default: {
+          var who = byName && subject && byName !== subject
+            ? byName + " 与 " + subject : (byName || subject);
+          if (who) body = who + " 触发了" + (kindText || "事件");
+          else body = kindText ? "发生了" + kindText : "海岛发生了新的事件";
+          break;
+        }
+      }
+    }
+    var hasSubject = !subject || body.indexOf(subject) >= 0;
+    var hasBy = !byName || body.indexOf(byName) >= 0;
+    if (!hasSubject && !hasBy && subject && byName && subject !== byName) {
+      body = byName + " 与 " + subject + " " + body;
+    } else {
+      if (!hasSubject) body = subject + " " + body;
+      if (!hasBy) body += "（" + byName + "）";
+    }
+    if (causeText && kindKey === "death" && body.indexOf(causeText) < 0) {
+      body += "（死因：" + causeText + "）";
+    }
+    if (pos && !/[（(]\s*-?\d/.test(body)) body += pos;
+    var line = kindText ? kindText + "：" + body : body;
+    var level = kindKey === "death" ? "warn" : (kindKey === "birth" ? "info" : "event");
+    return { level: level, text: line };
+  }
+
+  function pushSpeechBubble(fromId, text, x, y, space) {
+    var bubbles = state.speechBubbles;
+    if (!Array.isArray(bubbles)) {
+      bubbles = [];
+      state.speechBubbles = bubbles;
+    }
+    for (var i = bubbles.length - 1; i >= 0; i -= 1) {
+      if (bubbles[i] && bubbles[i].fromId === fromId) bubbles.splice(i, 1);
+    }
+    bubbles.push({
+      fromId: fromId,
+      text: cleanText(text, 60),
+      x: x,
+      y: y,
+      space: space,
+      expiresAt: Date.now() + 4200
+    });
+    while (bubbles.length > 6) bubbles.shift();
+  }
+
   function handleEvent(ev) {
     if (!ev || typeof ev !== "object") return;
     var name = typeof ev.name === "string" ? ev.name : "";
@@ -3021,6 +3538,36 @@
       case "chat":
         addChat(typeof p.from === "string" ? p.from : "?", p.text);
         break;
+      case "speech": {
+        var spText = cleanText(p.text, 160);
+        if (!spText) break;
+        var spFrom = speechActorName(p.fromName, p.fromId, "岛民");
+        var spHasTo = (typeof p.toName === "string" && p.toName.trim()) ||
+          (p.toId !== undefined && p.toId !== null && p.toId !== "");
+        var spTo = spHasTo ? speechActorName(p.toName, p.toId, "岛民") : "";
+        addLog("speech", spFrom + (spTo ? " → " + spTo : "") + "：" + spText);
+        var spX = finiteNumber(p.x);
+        var spY = finiteNumber(p.y);
+        var spSpace = "default";
+        if (spX === null || spY === null) {
+          var spFromId = finiteNumber(p.fromId);
+          var spEnt = spFromId !== null ? state.entities.get(spFromId) : null;
+          var spTr = spEnt && spEnt.transform;
+          if (spTr && finiteNumber(spTr.x) !== null && finiteNumber(spTr.y) !== null) {
+            spX = Number(spTr.x);
+            spY = Number(spTr.y);
+            spSpace = normalizeSpace(spTr.space);
+          }
+        }
+        if (spX !== null && spY !== null) pushSpeechBubble(p.fromId, spText, spX, spY, spSpace);
+        break;
+      }
+      case "life-event": {
+        var lifeMsg = formatLifeEvent(p);
+        if (!lifeMsg || !lifeMsg.text) break;
+        addLog(lifeMsg.level, lifeMsg.text);
+        break;
+      }
       case "travel": {
         var travelTo = regionLabel(p.toSpace);
         if (isOwnId(p.entityId)) {
@@ -4685,6 +5232,9 @@
     // Island-town settlement counts (villagers / construction sites / buildings)
     updateTownHud();
 
+    // Island-life compact status chip (hidden outside life scenarios / entities)
+    updateLifeHud();
+
     // Closed-loop vegetation ecology (global entity kind "world", component Ecology)
     updateEcologyPanel();
 
@@ -6034,6 +6584,21 @@
     var lines = [];
     if (kind === "villager") {
       var vInfo = villagerInfo(ent);
+      var lifeInfo = lifeAgentInfo(ent);
+      if (lifeInfo) {
+        var lifeTitle = lifeInfo.name || lifeInfo.id;
+        title = lifeTitle || vInfo.name;
+        if (vInfo.role) lines.push("角色：" + vInfo.roleLabel + "（" + vInfo.role + "）");
+        lines.push("饥饿 " + lifeNeedText(lifeInfo.hunger) + " · 口渴 " + lifeNeedText(lifeInfo.thirst) +
+          " · 精力 " + lifeNeedText(lifeInfo.energy));
+        lines.push("温暖 " + lifeNeedText(lifeInfo.warmth) + " · 社交 " + lifeNeedText(lifeInfo.social) +
+          " · 健康 " + lifeNeedText(lifeInfo.health));
+        lines.push("目标：" + lifeCodeLabel(lifeInfo.goal, LIFE_GOAL_LABELS, 20) +
+          " · 行动：" + lifeCodeLabel(lifeInfo.action, LIFE_ACTION_LABELS, 20));
+        if (lifeInfo.id && lifeInfo.id !== lifeTitle) lines.push("编号：" + lifeInfo.id);
+        lines.push("实体 #" + ent.id);
+        return { title: title, lines: lines };
+      }
       title = vInfo.name;
       lines.push("角色：" + vInfo.roleLabel + (vInfo.role ? "（" + vInfo.role + "）" : ""));
       lines.push("实体 #" + ent.id);
@@ -6116,11 +6681,78 @@
       return { title: title, lines: lines };
     }
     if (kind === "boar" || kind === "wolf" || kind === "rabbit") {
+      var creature = lifeCreatureInfo(ent);
+      if (creature) {
+        var speciesTitle = lifeSpeciesLabel(creature.species) || kindLabel(kind);
+        title = speciesTitle;
+        lines.push("能量 " + lifeNeedText(creature.energy) + " · 水分 " + lifeNeedText(creature.water));
+        var creatureMeta = [];
+        var sexText = lifeSexLabel(creature.sex);
+        if (sexText) creatureMeta.push("性别 " + sexText);
+        if (creature.ageTicks !== null) {
+          var ageDays = creature.ageTicks / DAY_LENGTH_TICKS;
+          creatureMeta.push("年龄 " + (ageDays >= 1
+            ? Math.floor(ageDays) + " 天"
+            : Math.max(0, Math.round(creature.ageTicks)) + " tick"));
+        }
+        if (creatureMeta.length > 0) lines.push(creatureMeta.join(" · "));
+        lines.push("实体 #" + ent.id);
+        return { title: title, lines: lines };
+      }
       title = kindLabel(kind);
       lines.push("实体 #" + ent.id);
       return { title: title, lines: lines };
     }
     return null;
+  }
+
+  function drawSpeechBubbles(cam, halfW, halfH, W, H) {
+    var bubbles = state.speechBubbles;
+    if (!Array.isArray(bubbles) || bubbles.length === 0) return;
+    var nowMs = Date.now();
+    for (var i = bubbles.length - 1; i >= 0; i -= 1) {
+      if (!bubbles[i] || nowMs >= bubbles[i].expiresAt) bubbles.splice(i, 1);
+    }
+    if (bubbles.length === 0) return;
+    var curSpace = currentSpace();
+    ctx.save();
+    ctx.font = SMALL_FONT;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (var j = 0; j < bubbles.length; j += 1) {
+      var b = bubbles[j];
+      if (!b || normalizeSpace(b.space) !== curSpace) continue;
+      var sx = halfW + (b.x - cam.x) * TILE;
+      var sy = halfH + (b.y - cam.y) * TILE;
+      if (sx < -60 || sy < -60 || sx > W + 60 || sy > H + 60) continue;
+      var txt = clipLabel(b.text, 18);
+      if (!txt) continue;
+      var tw = ctx.measureText(txt).width;
+      var bw = Math.min(Math.max(24, W - 8), Math.ceil(tw) + 12);
+      var bh = 18;
+      var bx = Math.max(4, Math.min(sx - bw / 2, W - bw - 4));
+      var by = Math.max(4, Math.min(sy - TILE * 0.72 - bh, H - bh - 4));
+      var r = 5;
+      ctx.beginPath();
+      ctx.moveTo(bx + r, by);
+      ctx.lineTo(bx + bw - r, by);
+      ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + r);
+      ctx.lineTo(bx + bw, by + bh - r);
+      ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh);
+      ctx.lineTo(bx + r, by + bh);
+      ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r);
+      ctx.lineTo(bx, by + r);
+      ctx.quadraticCurveTo(bx, by, bx + r, by);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(8, 15, 30, 0.92)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(252, 211, 77, 0.55)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = "#fde68a";
+      ctx.fillText(txt, bx + bw / 2, by + bh / 2 + 0.5);
+    }
+    ctx.restore();
   }
 
   function drawEntityTooltip(ent, mx, my, W, H) {
@@ -6606,6 +7238,7 @@
     // Draw entities in the current space (excluding global "world" singleton and non-spatial entities)
     var curSpace = currentSpace();
     var drawList = [];
+    var lifeActive = lifeScenarioId() === "island-life";
     var townCounts = {
       villagers: 0, gatherers: 0, builders: 0, settlers: 0,
       constructionSites: 0, shelters: 0, storehouses: 0, workshops: 0,
@@ -6613,6 +7246,7 @@
     };
     state.entities.forEach(function (ent) {
       if (!ent || typeof ent.kind !== "string") return;
+      if (!lifeActive && (comp(ent, "LifeAgent") || comp(ent, "LifeCreature"))) lifeActive = true;
       if (ent.kind === "villager") {
         townCounts.villagers += 1;
         var townVillager = comp(ent, "Villager");
@@ -6639,7 +7273,7 @@
       drawList.push(ent);
     });
     townCounts.total = townCounts.villagers + townCounts.constructionSites + townCounts.buildings;
-    state.townCounts = townCounts;
+    state.townCounts = lifeActive ? null : townCounts;
     drawList.sort(function (a, b) {
       var la = entityLayer(a), lb = entityLayer(b);
       if (la !== lb) return la - lb;
@@ -6695,6 +7329,7 @@
 
     drawSeason(W, H, now);
     drawWeather(W, H, now);
+    drawSpeechBubbles(cam, halfW, halfH, W, H);
     if (hoverCandidate && hoverPoint) {
       drawEntityTooltip(hoverCandidate, hoverPoint.x, hoverPoint.y, W, H);
     }
