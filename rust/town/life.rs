@@ -1,6 +1,8 @@
 //! Demography runs on the same body as labour. IDs are never recycled.
 //! Ages here are simulation days, with an accelerated maturation curve.
 use super::*;
+mod exposure;
+pub(super) use exposure::ClimateLog;
 use serde_json::{Value, json};
 
 const ADULT: u16 = 18;
@@ -50,6 +52,7 @@ impl Human {
         let mut x = self.exposure.view();
         x["alive"] = json!(self.alive());
         x["death"] = json!(self.vital.death);
+        self.climate_log.describe(self, &mut x);
         x
     }
     pub fn fatal(&self) -> &'static str {
@@ -75,7 +78,7 @@ impl Human {
         self.rations = false;
         self.end(tick, self.fatal());
     }
-    pub fn health_step(&mut self, s: &mut EcologySave, p: Point, tick: u64) {
+    pub fn health_step(&mut self, s: &mut EcologySave, p: Point, tick: u64, integrated: bool) {
         if !tick.is_multiple_of(CYCLE / 4) {
             return;
         }
@@ -85,11 +88,13 @@ impl Human {
             deposit(s, p.cell(s.cols), 1);
         }
         let v = &mut self.vital;
-        // Sustained wet exposure leads to illness. Recovery needs time and food.
-        if self.exposure.wet >= 80 {
-            v.sick = (v.sick + 3).min(12)
-        } else if self.hunger < 8 {
-            v.sick = v.sick.saturating_sub(1)
+        // Settled-town controls retain their original quarter-day sampling.
+        if !integrated {
+            if self.exposure.wet >= 80 {
+                v.sick = (v.sick + 3).min(12)
+            } else if self.hunger < 8 {
+                v.sick = v.sick.saturating_sub(1)
+            }
         }
         if self.hunger == 12 || v.sick >= 6 {
             v.health = v

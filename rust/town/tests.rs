@@ -8,6 +8,7 @@ mod expansion;
 mod gardens;
 mod journeys;
 mod pioneers;
+mod safety;
 mod society;
 mod supply;
 mod weather;

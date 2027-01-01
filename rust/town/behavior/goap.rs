@@ -355,8 +355,10 @@ impl Town {
             || tick >= plan.since + CYCLE
             || tick > plan.since
                 && ((plan.goal != Goal::Meal && r.body.hunger >= 5)
-                    || (!matches!(plan.goal, Goal::Shelter | Goal::Sleep | Goal::Meal)
-                        && now.need >= 65
+                    || (!matches!(
+                        plan.goal,
+                        Goal::Shelter | Goal::Sleep | Goal::Meal | Goal::Rest
+                    ) && now.need >= 65
                         && self.stores.roof(at).is_none()));
         let lost = plan.peer.is_some_and(|i| {
             let other = &self.residents[i];

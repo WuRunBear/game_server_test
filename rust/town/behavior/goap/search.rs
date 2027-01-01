@@ -96,8 +96,8 @@ impl Node {
         }
         let distance = from.distance_squared(at).sqrt();
         let mut depth = 0;
-        for n in 1..=(distance / 25.).ceil() as u32 {
-            let p = from.toward(at, 25. * f64::from(n));
+        for n in 1..=(distance / 10.).ceil() as u32 {
+            let p = from.toward(at, 10. * f64::from(n));
             let here = sample(d.s, p);
             if here.depth > DEEP || here.burning {
                 return None;
@@ -187,7 +187,15 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
             if d.site(at).check(d.s, d.stores, &shadow, a).is_err() {
                 continue;
             }
-            let penalty = node.penalty + risk;
+            // Standing in water during work is a cost even when already
+            // there. A roof above a puddle cannot dry the occupant.
+            let depth_at_work = sample(d.s, at).depth;
+            let soaking = if depth_at_work == 0 || matches!(a, Eat | Treat) {
+                0
+            } else {
+                i32::from(depth_at_work) * 2 + i32::from(d.r.body.exposure.wet) / 5
+            };
+            let penalty = node.penalty + risk + soaking;
             let value = i32::from(op.urgency) - penalty - elapsed as i32 / 9;
             let advance = if depth < WORK_LIMIT && preparation(a) {
                 arrival.effect(d, a, at)

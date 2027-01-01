@@ -81,7 +81,7 @@ impl Decision<'_> {
             } else {
                 desire.min(80) - 10
             };
-            let score = value + known - (gap / 6.) as i32;
+            let score = value + known + b.needs.familiarity(i, self.tick) - (gap / 6.) as i32;
             if meeting.is_none_or(|(s, _)| score > s) {
                 let to = Some(if nearby {
                     from
@@ -318,7 +318,8 @@ impl Decision<'_> {
         {
             return None;
         }
-        if fallback.is_some_and(|t| t.action == Walk && b.exposure.wet >= 60) {
+        let drying = self.drying_place();
+        if drying.is_none() && fallback.is_some_and(|t| t.action == Walk && b.exposure.wet >= 60) {
             return None;
         }
         let mut ops = Vec::with_capacity(18);
@@ -333,7 +334,9 @@ impl Decision<'_> {
                 },
             ));
         }
-        if let Some(task) = fallback.filter(|t| t.action == Shelter) {
+        if let Some((action, p)) = drying {
+            ops.push(bid(action, Some(p), 100));
+        } else if let Some(task) = fallback.filter(|t| t.action == Shelter) {
             ops.push(bid(
                 Shelter,
                 Some(self.destination(task).unwrap_or(self.r.motion.position)),
@@ -355,4 +358,49 @@ impl Decision<'_> {
 }
 fn hunger(b: &Human) -> i32 {
     (58 + i32::from(b.hunger) * 10).min(100)
+}
+
+#[test]
+fn an_actual_past_meeting_tips_an_equal_choice_but_cannot_override_distrust() {
+    let mut w = crate::World::open("town-pioneers", "town", 128, None).unwrap();
+    let crate::world::Scene::Landscape(scene) = &mut w.scene else {
+        unreachable!()
+    };
+    let t = scene.town.as_mut().unwrap();
+    let s = &scene.eco.state;
+    t.residents.truncate(3);
+    let at = t.residents[0].motion.position;
+    for i in [0, 2] {
+        let site = t.decision(s, 0, i).site(at);
+        let r = &mut t.residents[i];
+        r.motion = Motion::at(at);
+        r.cell = at.cell(s.cols);
+        site.begin(s, &t.stores, &mut r.body, Chat).unwrap();
+    }
+    t.shared_time(30, &[]);
+    let observer = &mut t.residents[0].body;
+    observer.end(31, "cancelled");
+    observer.needs.company = 80;
+    observer.mind = Default::default();
+    for i in [1, 2] {
+        let site = t.decision(s, 40, i).site(at);
+        let r = &mut t.residents[i];
+        r.motion = Motion::at(at);
+        r.cell = at.cell(s.cols);
+        r.body = Human::new(8, 0);
+        site.begin(s, &t.stores, &mut r.body, Chat).unwrap();
+    }
+    let choose = |t: &Town| {
+        let mut options = vec![];
+        t.decision(s, 41, 0)
+            .social_options(Goal::Company, &mut options);
+        options.first().and_then(|op| op.peer)
+    };
+    assert_eq!(choose(t), Some(2));
+    t.residents[0].body.mind.meet(2, 41, -1);
+    assert_eq!(choose(t), Some(1));
+    t.residents[0].body.mind.meet(2, 41, 1);
+    t.residents[0].body.needs = Default::default();
+    t.residents[0].body.needs.company = 80;
+    assert_eq!(choose(t), Some(1));
 }

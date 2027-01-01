@@ -251,7 +251,7 @@ dialog span{font-size:13px;color:#c5d7c9}
 #journal #dailyTotals{background:#e9f3f5}
 #planSummary{margin:5px 0;padding:6px 0;border-top:1px solid #bdd7d6;border-bottom:1px solid #bdd7d6}
 #planSummary b{font-size:12px;color:#175969}
-#planSummary #goalRecords:empty{display:none}
+#planSummary #goalRecords:empty,#journal #peerCount:empty{display:none}
 #visibleGoals:not([hidden]){display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 7px}
 #visibleGoals button{font-size:12px;font-weight:500;padding:3px 7px;background:#fff;border:1px solid #c8dcde;color:#125264}
 #visibleGoals button[aria-pressed=true]{background:#226c79;color:#fff}
@@ -297,6 +297,18 @@ dialog span{font-size:13px;color:#c5d7c9}
 #subjectNeeds{--meter:#9be0e5}
 #outing,#myOuting,#strategySummary,#styleSummary{display:block;font-size:12px;overflow-wrap:anywhere}
 #subject #outing{color:#b5eaf1}
+#companions summary{color:#b5eaf1}
+#companions summary span{float:right;color:#ffdf9d}
+#companionList{max-height:244px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#companionList>div{font-size:13px;margin-top:6px;padding:7px 9px;border-radius:7px;background:#214e45;overflow-wrap:anywhere}
+#companionList button{float:right;background:#315f55;color:#fff0bb;font-size:12px;padding:2px 7px}
+#companionList small,#companions>small{display:block;margin-top:4px;font-size:12px}
+#exposureNote{margin:8px 0;padding:7px 10px;background:#214f52;border-left:3px solid #89dbe9;border-radius:5px;font-size:13px;color:#cdf6fe}
+#exposureNote.urgent{background:#5b392f;border-color:#ffac82;color:#ffe0bf}
+#exposureNote small{display:block;color:inherit;font-size:12px;margin-top:2px}
+#exposureNote small:empty{display:none}
+#subject #floodSummary{display:block;font-size:12px;color:#ffdc9b;margin:6px 0}
+#subject #floodSummary:empty{display:none}
 #myOuting{margin-bottom:7px}
 #myOuting:empty,#outing:empty,#strategySummary:empty,#styleSummary:empty{display:none}
 #dailyActions{margin-bottom:7px}
@@ -802,6 +814,12 @@ body.wide-map article #map~*{display:none!important}
       </section>
       <section id="subject" hidden>
         <div class="title"><h2 id="subjectName"></h2><button id="unpin">关闭</button></div>
+        <div id="exposureNote" hidden>
+          <b id="exposureState"></b>
+          <small id="exposureReadings"></small>
+          <small id="wetProgress" title="持续湿身与恢复时间会相互抵消。累积满 300 步后结算一次病情变化。"></small>
+        </div>
+        <small id="floodSummary"></small>
         <div id="outlook" hidden aria-label="居民计划">
           <div class="title"><b id="goalName"></b><span id="goalUrgency"></span></div>
           <small id="goalContext"></small>
@@ -816,6 +834,11 @@ body.wide-map article #map~*{display:none!important}
         <button id="showLife" hidden>查看生平　→</button>
         <div class="needs" id="subjectNeeds" hidden></div>
         <small id="outing"></small>
+        <details id="companions" hidden>
+          <summary>记得的同伴 <span id="companionCount"></span></summary>
+          <div id="companionList"></div>
+          <small>最多记住最近结伴的 8 名居民。次数只统计这段记忆保留期间的共同活动。</small>
+        </details>
         <div id="barterDetail"></div>
         <div id="forecast"></div>
         <div id="recentOne"></div>
@@ -864,6 +887,7 @@ body.wide-map article #map~*{display:none!important}
           </div>
           <small id="dailyBreakdown"></small>
           <small id="dailyAverage"></small>
+          <small id="peerCount"></small>
           <small id="companyRules"></small>
           <small>日常活动都需空手。身上有污垢时，可以在有蓄水的菜园或安全浅水洗漱。</small>
         </details>
@@ -1871,10 +1895,11 @@ async function openArchive(id=null) {
 $('allDays').onchange=()=>{
   if(archives?.person)showArchiveRows(archives.person,archives.visibleEvents);
 };
-$('showLife').onclick=async()=>{
-  await openArchive(pinned);
+async function showBiography(id){
+  await openArchive(id);
   if(archives)$('archivePanel').scrollIntoView({block:'nearest'});
-};
+}
+$('showLife').onclick=()=>showBiography(pinned);
 $('lookupLife').onsubmit=event=>{
   event.preventDefault();
   loadLife('resident-'+Number($('residentNumber').value));
@@ -2826,6 +2851,40 @@ function outing(n){
   if(!last)return '';
   return '上次与'+companionName(last.peer)+'结伴 · '+actions[last.action]+' · 第 '+Math.floor(last.tick/1200)+' 天 '+daySeconds(last.tick)+' 秒';
 }
+function showCompanions(e) {
+  const box=$('companions'),list=$('companionList');
+  const memories=e?.kind==='resident' && e.needs?.companions;
+  box.hidden=!memories?.length;
+  if(box.hidden)return;
+  const repeats=memories.filter(m=>m.times>1).length;
+  text('companionCount',memories.length+' 人'+(repeats?' · 多次结伴 '+repeats+' 人':''));
+  if(!box.open)return;
+  // The memory contains no location. Only offer to track a resident actually
+  // present in this view, including when looking back at an archived day.
+  const rows=memories.map(m=>{
+    const other=subjects.get(m.peer);
+    return [m,other?.name,!!other && inView(other)];
+  });
+  const key=JSON.stringify([e.id,rows,$('openHistory').disabled]);
+  if(list.dataset.key===key)return;
+  list.dataset.key=key;
+  list.replaceChildren(...rows.map(([m,name,visible])=>{
+    const row=make('div',''),who=(name || '居民')+' '+shortId(m.peer);
+    if(visible || !$('openHistory').disabled){
+      const button=make('button',visible?'跟踪':'查生平');
+      button.setAttribute('aria-label',visible?'跟踪'+who:'查看'+who+'的生平');
+      button.onclick=()=>visible?trackId(m.peer):showBiography(m.peer);
+      row.append(button);
+    }
+    row.append(make('b',who),' · '+m.times+' 次');
+    const together=m.action===m.heard?'一起'+actions[m.action]
+      :'自己'+actions[m.action]+'，对方'+actions[m.heard];
+    row.append(make('small',planStamp(m.tick)+' · '+together));
+    if(m.comforted)row.append(make('small','曾得到对方 '+m.comforted+' 次安慰'));
+    return row;
+  }));
+}
+$('companions').ontoggle=()=>showCompanions(subjects.get(pinned));
 function dailySummary(t,plans) {
   $('dailyTotals').hidden=$('dailyFilter').hidden=!t;
   $('planSummary').hidden=!plans;
@@ -2845,6 +2904,7 @@ function dailySummary(t,plans) {
   const items=['play','unwind','wash','chat','comfort','practice','exercise'].filter(k=>t[k]!=null);
   text('dailyBreakdown','全镇居民累计完成　'+items.map(k=>actions[k]+' '+t[k]+' 次').join(' · '));
   text('dailyAverage',t.company==null?'':'在世居民平均　'+[needSummary(t),abilityText(t)].filter(Boolean).join(' · '));
+  text('peerCount',t.knownPeers==null?'':'在世居民共记得 '+t.knownPeers+' 条同伴记录，其中 '+t.repeatPeers+' 条有多次结伴。双方各自计数。');
   text('companyRules',(extended?'交谈、安慰、玩耍或放松':'玩耍或放松')+'时，两人在距离 42 内共处至少 30 步，可以结伴缓解孤独。蓝色虚线指向画面内的目标同伴。');
 }
 function visitTarget(e){
@@ -2883,10 +2943,11 @@ function sharedEvent(e,last,other,visible) {
   // The two activities need not match, and sharing time does not imply
   // either activity has finished. Keep the completion receipts separate.
   const name=companionName(last.peer,visible);
+  const memory=e.needs?.companions?.find(m=>m.peer===last.peer && m.tick===last.tick);
   const note=e.name+'在'+actions[last.action]+(other?' · '+name+'在'+actions[other.action]:'');
   return {id:e.id,companion:last.peer==='visitor'?null:last.peer,name:e.name,
     daily:true,kind:'resident',icon:'resident',tick:last.tick,cell:e.cellId,x:e.x,y:e.y,
-    verb:'和'+name+'结伴',note,tag:'结伴'};
+    verb:'和'+name+'结伴',note,tag:memory?.times>1?'重逢':'结伴'};
 }
 function encounterNames(x,group=subjects){
   const label=id=>group.get(id)?actorName(group.get(id)):({'fox':'狐狸','resident':'居民','rabbit':'野兔','vole':'田鼠','livestock':'家畜'}[id.split('-')[0]]||'动物')+' '+shortId(id);
@@ -2928,6 +2989,9 @@ function compare(before,e,current) {
   }
   if(e.exposure && before.exposure && !e.bite){
     if(before.exposure.air===100 && e.exposure.air<100)return report('进入深水','开始消耗呼吸','深水');
+    const deepAbove=snapshot.game.state.deepAbove??20;
+    if(kind==='resident' && before.depth>deepAbove && e.depth<=deepAbove)
+      return report('离开深水','水深 '+before.depth+' → '+e.depth+' · 呼吸 '+e.exposure.air+'%','');
     if(!before.exposure.wet && e.exposure.wet){
       const cause=e.rainNow>0 && !e.roof && !e.depth?'淋雨':e.depth>0?'涉水':'湿身';
       return report(cause,'身体开始变湿',cause);
@@ -3260,14 +3324,42 @@ function buildReadings(id,labels,colors) {
 }
 buildReadings('feelings',moods,['#ffd47a','#ad9bfe','#fe8970','#76b8f5','#a6ca81','#f0a7cb']);
 buildReadings('wants',drives,[]);
-function lifeStory(e) {
+function floodSummary(x) {
+  const f=x?.lastFlood;
+  if(!f)return '';
+  const result={submerged:'仍在深水中',escaped:'已离开深水',drowned:'溺亡',dead:'死亡'}[f.result];
+  const then=activities[f.action] || workNames[f.action];
+  return ['第 '+x.floods+' 次遇到深水',planStamp(f.tick),then && '当时'+then,
+    '起点（'+coords(f)+'）水深 '+f.depth,'深水中 '+f.steps+' 步',result].filter(Boolean).join(' · ');
+}
+function healthProgress(x) {
+  return x?.soaked?'湿身累积 '+x.soaked+'/300 步':x?.recovering?'恢复累积 '+x.recovering+'/300 步':'';
+}
+function showResidentExposure(e) {
+  const box=$('exposureNote'),x=e.exposure,v=e.vital;
+  const resident=e.kind==='resident',progress=healthProgress(x);
+  text('floodSummary',resident?floodSummary(x):'');
+  box.hidden=!resident || !x?.alive || !(e.depth || e.rainNow || x.wet || x.air<100 || v?.sick || progress);
+  if(box.hidden)return false;
+  const deep=e.depth>(snapshot.game.state.deepAbove??20),roof=e.roof?'屋檐下':'露天';
+  const state=deep?'深水 · '+(e.moving?'正在移动':'未移动')
+    :e.depth>0?'涉水':e.rainNow && !e.roof?'正在淋雨'
+    :x.wet?'正在晾干':e.rainNow && e.roof?'屋檐挡雨':'身体干燥';
+  box.classList.toggle('urgent',deep || v?.sick>=6);
+  text('exposureState',[state,'湿身 '+x.wet+'%',(deep || x.air<100) && '呼吸 '+x.air+'%'].filter(Boolean).join(' · '));
+  text('exposureReadings',[e.rainNow!=null && roof+' · '+rainText(e.rainNow),
+    v?.sick && '病情 '+v.sick+'/12',v && '健康 '+v.health+'/100'].filter(Boolean).join(' · '));
+  text('wetProgress',progress);
+  return true;
+}
+function lifeStory(e,compact) {
   const m=e.experience, k=e.kin, t=e.traits, v=e.vital,c=e.condition;
   if(t)return ['第 '+t.generation+' 代','步速 '+t.pace+'%','记住 '+t.memories+' 处','保留 '+t.retention+' 天',
     c && '健康 '+c.health+'/100',c && '衰老 '+c.ageing,c && '烧伤 '+c.burns,
     c && '营养不良 '+c.malnutrition,c && '旱热压力 '+c.drought].filter(Boolean).join(' · ');
   if(!v)return '';
   const number=id=>'#'+id.split('-').pop();
-  return ['日龄 '+v.age,'健康 '+v.health+'/100',v.sick && '病情 '+v.sick+'/12',
+  return ['日龄 '+v.age,!compact && '健康 '+v.health+'/100',!compact && v.sick && '病情 '+v.sick+'/12',
     k?.parents && '双亲 '+k.parents.map(number).join('、'),k?.partner && '伴侣 '+number(k.partner),
     snapshot.game.state.daily?.chat!=null && abilityText(e.needs),
     k?.due && '预产日 '+k.due,'采集经验 '+(e.skill??e.craft?.practice??0),
@@ -3287,7 +3379,7 @@ function strategySummary(s) {
   return [reserve,'估计每人每天吃 '+s.daily+' 份','谨慎 '+s.caution+'/100',
     '采集把握 '+s.gather+'/100','收获把握 '+s.harvest+'/100',warning,wet].filter(Boolean).join(' · ');
 }
-function subjectInfo(e) {
+function subjectInfo(e,compact=false) {
   if(e.kind==='portion')return coords(e)+' · '+activity(e)+' · 第 '+Math.floor(e.expiresAt/1200)+' 天 '+daySeconds(e.expiresAt)+' 秒过期';
   if(crops[e.kind])return ['菜园作物',coords(e),activity(e),'日龄 '+e.age].join(' · ');
   if (plants[e.kind]) return [e.kind==='fungus'?'分解者':'生产者',coords(e),activity(e),'日龄 '+e.age].join(' · ');
@@ -3295,9 +3387,9 @@ function subjectInfo(e) {
   const description = [kind,e.kind==='resident' && (e.home?'住处 '+e.home:e.home===null && '未定居'),
     coords(e),activity(e),e.working?.animal && '目标 '+e.working.animal,
     e.trust!=null && '信任 '+e.trust+'/100'+(e.friend?' · '+companionName(e.friend,subjects):''),
-    e.encounter && '最近 · '+encounterNames(e.encounter),e.exposure && '湿身 '+e.exposure.wet+'% · 呼吸 '+e.exposure.air+'%',
-    e.rainNow!=null && (e.roof?'屋檐下':'露天')+' · '+rainText(e.rainNow),
-    e.shelterNeed!=null && '避雨需求 '+e.shelterNeed+'/100',
+    e.encounter && '最近 · '+encounterNames(e.encounter),!compact && e.exposure && '湿身 '+e.exposure.wet+'% · 呼吸 '+e.exposure.air+'%',
+    !compact && e.rainNow!=null && (e.roof?'屋檐下':'露天')+' · '+rainText(e.rainNow),
+    (!compact || !e.needs) && e.shelterNeed!=null && '避雨需求 '+e.shelterNeed+'/100',
     e.hunger!=null && '饥饿 '+e.hunger+'/12 · 体力 '+e.stamina+'/10 · 手持 '+e.carrying,
     e.ration!=null && '胃中 '+e.eaten+'/'+e.ration+' 口',
     e.age!=null && '日龄 '+e.age,e.energy!=null && '能量 '+e.energy,e.nutrients!=null && '养分 '+e.nutrients];
@@ -3357,17 +3449,19 @@ function inspectLife() {
     text('barterDetail',e.barter?barterDetail(e.barter):'');
     showNeeds('subjectNeeds',e.needs,e.shelterNeed);
     text('outing',outing(e.needs));
+    showCompanions(e);
     text('strategySummary',strategySummary(e.strategy));
     const style=e.needs?.style;
     const focus=focusNames[e.outlook?.focus];
     text('styleSummary',[focus && '平时偏爱'+focus,style && '社交 '+style.social+' · 爱玩 '+style.playful+' · 爱洁 '+style.tidy].filter(Boolean).join('　'));
     const a = e.affect, values=plants[e.kind]?stocks(e):null;
-    const key = JSON.stringify([actorName(e),subjectInfo(e),lifeStory(e),a,values]);
+    const compact=showResidentExposure(e),info=subjectInfo(e,compact),story=lifeStory(e,compact);
+    const key = JSON.stringify([actorName(e),info,story,a,values]);
     if (key !== detailKey) {
       detailKey = key;
       text('subjectName',actorName(e));
-      text('subjectInfo',subjectInfo(e));
-      text('lifeStory',lifeStory(e));
+      text('subjectInfo',info);
+      text('lifeStory',story);
       $('affect').hidden=!a;
       $('botany').hidden=!values;
       if (values) showStocks(values);
@@ -3677,7 +3771,8 @@ function renderActions() {
   text('hunger',personal.hunger+' / 12');
   text('carrying',personal.carrying+' / '+personal.capacity);
   const market=personal.market;
-  text('purse',personal.craft?['健康 '+personal.vital.health,'钱币 '+personal.craft.coins,
+  text('purse',personal.craft?['健康 '+personal.vital.health,personal.vital.sick && '病情 '+personal.vital.sick+'/12',
+    personal.exposure?.alive && healthProgress(personal.exposure),'钱币 '+personal.craft.coins,
     market && '鲜草收购 '+market.bid+' 币',market && '口粮 '+market.ask+' 币（剩 '+market.meals+'）',
     market?.raw && '加工每份赚 1 币',personal.craft.basket && '篮子耐久 '+personal.craft.basket].filter(Boolean).join(' · '):'');
   const work=personal.working;

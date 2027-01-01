@@ -17,6 +17,7 @@ mod expansion;
 mod foresight;
 pub(super) mod goap;
 mod leisure;
+mod safety;
 mod supplies;
 
 pub(super) fn distance(a: usize, b: usize) -> usize {
@@ -245,6 +246,9 @@ impl Decision<'_> {
     // A nearby bank may lie in the very same catchment. Look outward
     // from the body and take the first reachable strip of safe ground.
     fn escape(&self) -> Option<Point> {
+        if self.r.outlook.is_some() && sample(self.s, self.r.motion.position).depth > DEEP {
+            return safety::bank(self.s, self.r.motion.position, self.r.body.exposure.air);
+        }
         refuge(
             self.s,
             self.r.motion.position,
@@ -805,6 +809,7 @@ impl Town {
         let mut due = Vec::new();
         let policy = self.stores.daily.unwrap();
         let adaptive = self.stores.enabled(SupplyPolicy::Adaptive);
+        let pioneers = self.stores.scattered();
         let pulse = tick.is_multiple_of(60) && self.stores.routines();
         for (i, p) in players.iter().enumerate() {
             let b = self.visitors.get_mut(&p.id).unwrap();
@@ -825,7 +830,12 @@ impl Town {
                     local.exposed(),
                 );
             }
-            b.step(s, pos, tick, local.exposed());
+            let activity = if std::mem::take(&mut b.moved_this_step) {
+                Walk
+            } else {
+                b.working.map_or(Idle, |w| w.action)
+            };
+            b.step(s, pos, tick, local.exposed(), pioneers.then_some(activity));
             if b.due(tick) {
                 due.push(count + i);
             }
@@ -844,6 +854,9 @@ impl Town {
                     .daily_tick(policy, daily::Style::new(s.seed, i as u64));
             }
             let hunger = r.body.hunger;
+            if pioneers {
+                r.check_footing(s, tick);
+            }
             let moving = r.motion.goal.is_some();
             if moving {
                 r.walk(s);
@@ -869,7 +882,18 @@ impl Town {
                 r.body
                     .observe_exposure(s, r.motion.position, tick, i as u64, local.exposed());
             }
-            let danger = r.body.step(s, r.motion.position, tick, local.exposed());
+            let activity = if moving {
+                Walk
+            } else {
+                r.body.working.map_or(Idle, |w| w.action)
+            };
+            let danger = r.body.step(
+                s,
+                r.motion.position,
+                tick,
+                local.exposed(),
+                pioneers.then_some(activity),
+            );
             if danger && let Some(o) = &mut r.outlook {
                 o.changed(tick);
             }
@@ -949,6 +973,9 @@ impl Town {
                 r.reconsider = r.body.ready_at.saturating_sub(tick).max(1) as u16;
                 continue;
             }
+            if pioneers && tick.is_multiple_of(10) && r.leave_rising_water(s, tick) {
+                continue;
+            }
             r.reconsider = r.reconsider.saturating_sub(1);
             if r.reconsider > 0 {
                 continue;
@@ -996,7 +1023,8 @@ impl Town {
             // A path checked at departure can flood during the journey.
             let flooded = self.stores.enabled(SupplyPolicy::Weather)
                 && !danger_at(s, r.motion.position)
-                && danger_at(s, r.motion.position.toward(goal, 25.));
+                && danger_at(s, r.motion.position.toward(goal, 25.))
+                && !r.can_ford(s, goal);
             if !flooded && (!danger_at(s, r.motion.position) || !danger_at(s, goal)) {
                 return;
             }

@@ -199,6 +199,11 @@ pub(super) struct Human {
     distance: f64,
     #[serde(default)]
     pub exposure: Exposure,
+    #[serde(default, skip_serializing_if = "life::ClimateLog::empty")]
+    pub climate_log: life::ClimateLog,
+    // Visitor motion is applied before the town samples the same tick.
+    #[serde(skip)]
+    pub moved_this_step: bool,
     #[serde(default)]
     pub mind: mind::Mind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -242,16 +247,30 @@ impl Human {
     }
     /// Advance the body even when busy or disconnected. The same sample
     /// that affects breathing can also interrupt work and wake a resident.
-    pub fn step(&mut self, s: &mut EcologySave, p: Point, tick: u64, rain: u8) -> bool {
+    pub fn step(
+        &mut self,
+        s: &mut EcologySave,
+        p: Point,
+        tick: u64,
+        rain: u8,
+        activity: Option<Action>,
+    ) -> bool {
         if !self.alive() {
             return false;
         }
         self.mind.fade(tick);
         let ground = sample(s, p);
         let danger = ground.burning || ground.depth > DEEP;
+        if let Some(action) = activity {
+            self.climate_log.contact(tick, p, ground.depth, action);
+        }
         if self.exposure.weather_step(ground.depth, rain, tick) {
             self.metabolize(1);
-            self.health_step(s, p, tick);
+            if activity.is_some() {
+                self.climate_log
+                    .progress(&mut self.vital, self.exposure.wet, self.hunger);
+            }
+            self.health_step(s, p, tick, activity.is_some());
             if danger {
                 if self.exposure.air == 99 || self.working.is_some() {
                     self.mind.learn(p, tick, -80);
@@ -308,6 +327,8 @@ impl Human {
             hunger_in: Self::DIGESTION,
             distance: 0.,
             exposure: Exposure::default(),
+            climate_log: life::ClimateLog::default(),
+            moved_this_step: false,
             mind: mind::Mind::default(),
             strategy: None,
             needs: daily::Needs::default(),
@@ -571,7 +592,16 @@ impl Access {
             Sleep if b.stamina >= 10 => Err("not_tired"),
             Shelter if !stores.enabled(SupplyPolicy::Weather) => Err("invalid_action"),
             Shelter if stores.roof(self.position).is_none() => Err("no_roof"),
-            Rest if b.stamina >= 10 => Err("not_tired"),
+            Rest if b.stamina >= 10
+                && !(stores.scattered()
+                    && (b.working.is_some_and(|w| w.action == Rest)
+                        || b.exposure.wet > 0
+                            && here.depth == 0
+                            && stores.weather_at(s, b, self.position, self.tick).exposed()
+                                == 0)) =>
+            {
+                Err("not_tired")
+            }
             Weave | Furnish | Sell | Buy | Process | Steal | Treat => {
                 self.check_trade(stores, b, action)
             }
@@ -746,6 +776,7 @@ impl Town {
         if from != to {
             let b = self.visitors.get_mut(id).unwrap();
             b.end(tick, "moved");
+            b.moved_this_step = true;
             b.travel(from, to);
         }
     }

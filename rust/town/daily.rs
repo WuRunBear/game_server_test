@@ -5,6 +5,9 @@ use crate::{affect::Affect, world::Player};
 use actions::{Access, Action::*, Work};
 use serde_json::{Value, json};
 
+mod companions;
+use companions::Companion;
+
 #[cfg(test)]
 mod tests;
 
@@ -103,6 +106,8 @@ pub(super) struct Needs {
     pub visit_at: u64,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     last_shared: Option<Together>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    companions: Vec<Companion>,
 }
 
 impl Action {
@@ -130,8 +135,13 @@ impl Needs {
     pub fn view(&self, style: Style) -> Value {
         let id = |i: usize| format!("resident-{}", i + 1);
         let shared=self.last_shared.map(|v|json!({"peer":v.peer.map(id).unwrap_or_else(||"visitor".into()),"tick":v.tick,"action":v.action}));
-        json!({"company":self.company,"fun":self.fun,"dirt":self.dirt,"style":style,
-            "skill":self.skill(),"fitness":self.fitness(),"visiting":self.visiting.map(id),"lastShared":shared})
+        let mut view = json!({"company":self.company,"fun":self.fun,"dirt":self.dirt,"style":style,
+            "skill":self.skill(),"fitness":self.fitness(),"visiting":self.visiting.map(id),"lastShared":shared});
+        if !self.companions.is_empty() {
+            view["companions"] =
+                Value::Array(self.companions.iter().map(Companion::view).collect());
+        }
+        view
     }
     pub fn depart(&mut self, to: usize, tick: u64) {
         self.visiting = Some(to);
@@ -325,6 +335,7 @@ impl Town {
         let mut c = Counts::default();
         let mut pursuits = Pursuits::default();
         let (mut skill, mut fitness) = (0u64, 0u64);
+        let (mut known, mut repeated) = (0, 0);
         let mut pressure = [0u64; 3];
         let mut living = 0u64;
         for r in &self.residents {
@@ -342,6 +353,8 @@ impl Town {
             }
             if r.body.alive() {
                 living += 1;
+                known += n.companions.len();
+                repeated += n.companions.iter().filter(|m| m.times >= 2).count();
                 skill += u64::from(n.skill());
                 fitness += u64::from(n.fitness());
                 for (sum, p) in pressure.iter_mut().zip([n.company, n.fun, n.dirt]) {
@@ -360,6 +373,8 @@ impl Town {
             result["exercise"] = json!(pursuits.exercise);
             result["skill"] = json!(skill / living.max(1));
             result["fitness"] = json!(fitness / living.max(1));
+            result["knownPeers"] = json!(known);
+            result["repeatPeers"] = json!(repeated);
         }
         result
     }
@@ -411,6 +426,9 @@ impl Town {
                 })
                 .max_by_key(|(j, _, score)| (*score, draw(0xa775, tick, *j)));
             if let Some((j, a, _)) = other {
+                let remember = [i, j]
+                    .into_iter()
+                    .all(|k| self.residents.get(k).is_some_and(|r| r.outlook.is_some()));
                 for (actor, companion, action, heard) in [(i, j, w.action, a), (j, i, a, w.action)]
                 {
                     let person = if let Some(k) = peer(actor) {
@@ -421,6 +439,9 @@ impl Town {
                             .unwrap()
                     };
                     person.share(peer(companion), tick, action, heard);
+                    if remember {
+                        person.needs.remember(companion, tick, action, heard);
+                    }
                 }
             }
         }
@@ -475,6 +496,8 @@ impl Town {
                     <= tick
                 && c.shared <= tick / TOGETHER
                 && (c.shared == 0) == n.last_shared.is_none()
+                && (n.companions.is_empty()
+                    || version >= 21 && me.is_some_and(|i| n.valid_companions(i, &self.residents)))
                 && n.last_shared.is_none_or(|v| {
                     shared
                         && v.peer.is_none_or(known)

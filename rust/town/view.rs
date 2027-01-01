@@ -95,6 +95,23 @@ impl crate::World {
         let t = l.town.as_ref()?;
         let mut row = t.summary(&l.eco.state);
         row["day"] = json!(l.eco.state.day);
+        let living = || t.residents.iter().filter(|r| r.body.alive());
+        row["floods"] = json!(
+            t.residents
+                .iter()
+                .map(|r| r.body.climate_log.floods)
+                .sum::<u64>()
+        );
+        row["submerged"] = json!(
+            living()
+                .filter(
+                    |r| crate::environment::sample(&l.eco.state, r.motion.position).depth
+                        > crate::environment::DEEP
+                )
+                .count()
+        );
+        row["soaked"] = json!(living().filter(|r| r.body.exposure.wet >= 80).count());
+        row["severe"] = json!(living().filter(|r| r.body.vital.sick >= 6).count());
         row["barter"] = t.barter.census();
         use life::Death::*;
         for (name, cause) in [

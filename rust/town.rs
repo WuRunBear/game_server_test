@@ -255,7 +255,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=20, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=21, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
@@ -336,6 +336,7 @@ impl TownSave {
             || ids.iter().any(|id| {
                 !t.visitors.get(id).is_some_and(|b| {
                     b.valid(tick, self.version)
+                        && b.climate_log.valid(b, tick, self.version, s.cols)
                         && b.mind.valid(tick, t.residents.len(), None, s.cols)
                         && b.strategy.as_ref().is_none_or(|m| {
                             m.valid(tick, s.cols, t.residents.len(), None, b.alive())
@@ -372,6 +373,10 @@ impl TownSave {
                         || r.order.is_some()
                 })
                 || !r.body.valid(tick, self.version)
+                || !r
+                    .body
+                    .climate_log
+                    .valid(&r.body, tick, self.version, s.cols)
                 || [
                     Some(r.activity),
                     r.order.map(|p| p.action),
@@ -525,7 +530,7 @@ impl Town {
     }
     pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
         TownSave {
-            version: if self.stores.scattered() { 20 } else { 17 },
+            version: if self.stores.scattered() { 21 } else { 17 },
             ecology,
             settlement: self.clone(),
         }
