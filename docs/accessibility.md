@@ -93,6 +93,19 @@ panels (legend, help) close on `Esc`.
   observer chart canvases use `pan-y` so vertical page scrolling still works.
 - Town collapses connection settings by default on narrow screens while keeping
   the Connect button visible.
+- Survival (`clients/web/index.html`) adds a touch deck below the map on
+  `max-width: 920px` / `(pointer: coarse)`: a pointer-capture analog joystick
+  (`touch-action: none`, 18% deadzone, throttled `move` updates ≈20 Hz, reset to
+  `{0,0}` on release/blur/visibility change) and eight ≥44 px quick-action
+  buttons (`采集/攻击/喝水/钓鱼/搜刮/添柴/重生点/拆除`, same commands as the
+  keyboard shortcuts). The duplicate sidebar action grid and keyboard hint are
+  hidden on touch layouts; the topbar HUD scrolls horizontally in one row;
+  connection settings move above the map and collapse to a status line after
+  joining (tap `展开` to edit/disconnect); the needs bars move above the log;
+  the map shrinks to `clamp(250px, 43dvh, 460px)`; placement/scatter banners are
+  tappable to cancel on touch; tapping the map shows an entity tooltip; short
+  landscape screens use a single-row 8-button deck to keep map + controls in
+  viewport. Desktop layout/keyboard controls are unchanged.
 
 ## Verification
 

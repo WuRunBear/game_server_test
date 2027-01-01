@@ -707,25 +707,149 @@
   .btn:not(.btn-primary):not(.btn-accent):not(.btn-danger), .panel-btn, .slot, .recipe, .trade,
   input[type="text"], input[type="password"] { border-color: #5570a6; }
 
+  .conn-toggle { display: none; }
+  .conn-head-status {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: #93a7c7;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
+  /* ---------- Mobile touch deck ---------- */
+  .mobile-deck { display: none; }
+  .mobile-stick-col { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; }
+  .mobile-joystick {
+    position: relative;
+    width: clamp(80px, 26vw, 116px);
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 35% 30%, rgba(71, 101, 154, 0.55), rgba(10, 18, 34, 0.92) 70%),
+      #0a1222;
+    border: 1px solid #5570a6;
+    box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.28);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    cursor: grab;
+  }
+  .mobile-joystick::before {
+    content: "";
+    position: absolute;
+    inset: 16%;
+    border-radius: 50%;
+    border: 1px dashed rgba(147, 167, 199, 0.35);
+    pointer-events: none;
+  }
+  .mobile-joystick.active {
+    cursor: grabbing;
+    border-color: #fbbf24;
+    box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(251, 191, 36, 0.18);
+  }
+  .joystick-label {
+    position: absolute;
+    left: 50%;
+    top: 14%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    font-weight: 700;
+    color: #b6c4dc;
+    letter-spacing: 0.08em;
+    pointer-events: none;
+  }
+  .joystick-knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44%;
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle at 35% 30%, #fde68a, #f59e0b 48%, #b45309);
+    border: 2px solid #fef3c7;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    will-change: transform;
+  }
+  .mobile-joystick.active .joystick-knob {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 14px rgba(251, 191, 36, 0.45);
+  }
+  .mobile-actions {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .mobile-action {
+    min-width: 0;
+    min-height: 46px;
+    padding: 6px 2px;
+    font-size: 12.5px;
+    line-height: 1.2;
+    border-radius: 10px;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    background: #172640;
+  }
+  .mobile-action:active { background: #24395d; }
+
   /* ---------- Responsive ---------- */
   @media (max-width: 920px) {
     body { overflow: auto; overflow-x: hidden; }
     .app { height: auto; min-height: 100vh; min-height: 100dvh; }
+    .topbar { flex-wrap: nowrap; align-items: center; gap: 8px; padding-top: max(6px, env(safe-area-inset-top)); }
+    .brand { flex: 0 0 auto; }
+    .hud-group {
+      flex: 1 1 auto;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding: 1px 0;
+    }
+    .hud-group::-webkit-scrollbar { display: none; }
+    .hud-chip { flex: 0 0 auto; max-width: none; font-size: 11.5px; padding: 4px 9px; }
     .layout { display: flex; flex-direction: column; min-width: 0; }
+    .layout > #conn-panel { margin: 8px max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); }
     .left-col { padding: 8px max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); }
     .stage { flex: none; min-width: 0; }
-    .stage-wrap { flex: 1 1 auto; width: 100%; height: min(56vh, 520px); min-height: 300px; }
-    .log { height: 150px; }
+    .stage-wrap { flex: 1 1 auto; width: 100%; height: clamp(250px, 43vh, 460px); height: clamp(250px, 43dvh, 460px); min-height: 250px; }
+    .log { height: 120px; }
     .sidebar { padding: 10px max(8px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); overflow: visible; }
-    .key-hint { font-size: 10px; }
     .brand-sub { display: none; }
-    .hud-chip { font-size: 11.5px; padding: 4px 9px; max-width: 100%; }
+    .conn-toggle { display: inline-flex; align-items: center; justify-content: center; }
+    #conn-panel.collapsed > :not(.panel-title) { display: none; }
+    #conn-panel.collapsed .panel-title { margin-bottom: 0; }
+    .sidebar > #stats-panel { order: 1; }
+    .sidebar > #inv-panel { order: 2; }
+    .sidebar > #chest-panel { order: 3; }
+    .sidebar > #trade-panel { order: 4; }
+    .sidebar > #craft-panel { order: 5; }
+    .sidebar > #quest-panel { order: 6; }
+    .sidebar > #faction-panel { order: 7; }
+    .sidebar > #achievement-panel { order: 8; }
+    .sidebar > #ecology-panel { order: 9; }
+    #stats-panel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; align-items: center; }
+    #stats-panel .panel-title { grid-column: 1 / -1; margin-bottom: 0; }
+    #stats-panel .stat-row { margin-bottom: 0; }
+    #spawn-info { grid-column: 1 / -1; margin: 0; }
   }
   @media (max-width: 560px) {
     .region-label, .region-sep { display: none; }
     .hud-group { gap: 5px; }
     .topbar { gap: 6px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
     .btn-action { white-space: normal; }
+    .brand-name { font-size: 15px; }
+    .brand-mark { font-size: 14px; }
   }
   @media (max-width: 920px), (pointer: coarse) {
     .btn, .panel-btn, .btn-sm, .btn-action, .slot, .recipe, .trade,
@@ -735,6 +859,36 @@
     .btn, .panel-btn, .btn-sm { min-width: 44px; }
     .btn-sm, .panel-btn { padding: 6px 10px; font-size: 12px; }
     .chat-form input, .field input { font-size: 16px; }
+    .mobile-deck {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: linear-gradient(180deg, rgba(22, 34, 58, 0.92), rgba(12, 21, 38, 0.94));
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+      flex: 0 0 auto;
+    }
+    .mobile-deck .mobile-action { min-width: 0; min-height: 46px; }
+    .mobile-action kbd { display: none; }
+    .actions-grid, .actions-grid + .hint { display: none; }
+    .key-hint { display: none; }
+    .banner { pointer-events: auto; cursor: pointer; }
+  }
+  @media (max-width: 920px) and (orientation: landscape) and (max-height: 520px) {
+    .topbar { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+    .layout > #conn-panel { margin-top: 4px; }
+    #conn-panel { padding-top: 5px; padding-bottom: 5px; }
+    .conn-toggle { min-height: 32px; padding: 4px 10px; }
+    .left-col { padding-top: 4px; gap: 6px; }
+    .stage-wrap { height: clamp(170px, 46vh, 260px); height: clamp(170px, 46dvh, 260px); min-height: 170px; }
+    .mobile-deck { padding: 6px; gap: 8px; }
+    .mobile-joystick { width: 78px; }
+    .mobile-actions { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+    .mobile-deck .mobile-action { min-height: 42px; padding: 4px 2px; font-size: 12px; }
+    .log { height: 90px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
@@ -803,6 +957,25 @@
         </div>
       </section>
 
+      <section class="mobile-deck" id="mobile-deck" aria-label="触屏操作">
+        <div class="mobile-stick-col">
+          <div class="mobile-joystick" id="mobile-joystick" role="group" aria-label="移动摇杆：按住并拖动控制移动方向">
+            <span class="joystick-label" aria-hidden="true">移动</span>
+            <div class="joystick-knob" id="mobile-joystick-knob" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="mobile-actions" role="group" aria-label="快捷动作">
+          <button type="button" class="btn btn-action mobile-action" data-mobile-action="gather" aria-label="采集附近资源">采集</button>
+          <button type="button" class="btn btn-action mobile-action" data-mobile-action="attack" aria-label="攻击附近敌人">攻击</button>
+          <button type="button" class="btn btn-action mobile-action" data-mobile-action="drink" aria-label="在水边喝水">喝水</button>
+          <button type="button" class="btn btn-action mobile-action" data-mobile-action="fish" aria-label="钓鱼">钓鱼</button>
+          <button type="button" class="btn btn-action mobile-action" data-mobile-action="loot" aria-label="搜刮附近遗体">搜刮</button>
+          <button type="button" class="btn btn-action mobile-action" data-mobile-action="refuel" aria-label="为附近篝火添柴">添柴</button>
+          <button type="button" class="btn btn-action mobile-action" data-mobile-action="sethome" aria-label="设置重生点">重生点</button>
+          <button type="button" class="btn btn-action mobile-action" data-mobile-action="deconstruct" aria-label="拆除附近建筑">拆除</button>
+        </div>
+      </section>
+
       <section class="panel chat-panel" aria-labelledby="log-title">
         <h2 class="panel-title" id="log-title">消息与日志</h2>
         <div class="log" id="log" role="log" aria-live="polite" tabindex="0" aria-label="消息与日志内容"></div>
@@ -814,8 +987,8 @@
     </div>
 
     <aside class="sidebar" aria-label="角色、背包与操作面板">
-      <section class="panel" aria-labelledby="conn-title">
-        <h2 class="panel-title" id="conn-title">连接</h2>
+      <section class="panel" id="conn-panel" aria-labelledby="conn-title">
+        <h2 class="panel-title" id="conn-title">连接 <span class="conn-head-status" id="conn-head-status">未连接</span><button id="conn-toggle" class="panel-btn conn-toggle" type="button" aria-expanded="true" aria-controls="conn-panel">收起</button></h2>
         <div class="field">
           <label for="ws-url">服务器地址</label>
           <input id="ws-url" type="text" spellcheck="false" autocomplete="off" value="ws://localhost:3000">
@@ -889,7 +1062,7 @@
         <p class="hint">植被随季节恢复，野兔/野猪每日啃食；低于 30% 抑制出生，低于 15% 停止补充。</p>
       </section>
 
-      <section class="panel" aria-labelledby="inv-title">
+      <section class="panel" id="inv-panel" aria-labelledby="inv-title">
         <h2 class="panel-title" id="inv-title">背包 <span class="panel-sub">点击槽位使用 / 装备</span></h2>
         <div class="equip-row"><span>工具：<b id="equip-tool">无</b></span><span>武器：<b id="equip-weapon">无</b></span></div>
         <div class="inv-grid" id="inv-grid" role="group" aria-label="背包槽位"></div>
@@ -914,7 +1087,7 @@
         <p class="hint">靠近流浪商人时，点击报价即可用背包物品交换。</p>
       </section>
 
-      <section class="panel" aria-labelledby="craft-title">
+      <section class="panel" id="craft-panel" aria-labelledby="craft-title">
         <h2 class="panel-title" id="craft-title">制作</h2>
         <div class="craft-list" id="craft-list" role="group" aria-label="制作配方"></div>
       </section>
@@ -1338,6 +1511,12 @@
     placementBanner: $("placement-banner"),
     deadOverlay: $("dead-overlay"),
     toasts: $("toasts"),
+    connPanel: $("conn-panel"),
+    connToggle: $("conn-toggle"),
+    connHeadStatus: $("conn-head-status"),
+    mobileDeck: $("mobile-deck"),
+    mobileJoystick: $("mobile-joystick"),
+    mobileJoystickKnob: $("mobile-joystick-knob"),
     btnGather: $("btn-gather"),
     btnAttack: $("btn-attack"),
     btnDrink: $("btn-drink"),
@@ -1382,7 +1561,12 @@
     tideValue: null,
     pressed: new Set(),
     lastIntent: { dx: 0, dy: 0 },
+    touchIntent: { dx: 0, dy: 0 },
+    joystickPointerId: null,
+    joystickTimer: null,
+    joystickLastSentAt: 0,
     hover: null,
+    hoverTimer: null,
     townCounts: null,
     lifeCounts: null,
     speechBubbles: [],
@@ -1402,6 +1586,16 @@
     progression: newProgressionState()
   };
   var view = { w: 0, h: 0, dpr: 1 };
+  var MOBILE_QUERY = "(max-width: 920px)";
+  var TOUCH_QUERY = "(max-width: 920px), (pointer: coarse)";
+  var mobileMq = typeof window.matchMedia === "function" ? window.matchMedia(MOBILE_QUERY) : null;
+  var touchMq = typeof window.matchMedia === "function" ? window.matchMedia(TOUCH_QUERY) : null;
+  function isMobileLayout() {
+    return mobileMq ? mobileMq.matches : window.innerWidth <= 920;
+  }
+  function isTouchUi() {
+    return touchMq ? touchMq.matches : window.innerWidth <= 920;
+  }
 
   function announce(message) {
     if (!el.srStatus) return;
@@ -1457,7 +1651,11 @@
     if (lifeText) parts.push("海岛：" + lifeText + "。");
     var townText = townSummaryText(state.townCounts);
     if (townText) parts.push("聚落：" + townText + "。");
-    parts.push("键盘操作：WASD 或方向键移动；E 采集；F 攻击；R 喝水；Y 钓鱼；G 搜刮；T 添柴；H 设置重生点；X 拆除；Q 任务；B 阵营；Esc 取消放置或种植。");
+    if (isTouchUi()) {
+      parts.push("触屏操作：拖动左侧摇杆移动；右侧按钮采集、攻击、喝水、钓鱼、搜刮、添柴、重生点、拆除；点按地图查看实体或选择放置位置。");
+    } else {
+      parts.push("键盘操作：WASD 或方向键移动；E 采集；F 攻击；R 喝水；Y 钓鱼；G 搜刮；T 添柴；H 设置重生点；X 拆除；Q 任务；B 阵营；Esc 取消放置或种植。");
+    }
     var text = parts.join(" ");
     if (el.gameSummary.textContent !== text) el.gameSummary.textContent = text;
   }
@@ -2641,6 +2839,7 @@
     el.connDot.className = "dot " + dotClass;
     el.statusText.textContent = state.statusText;
     el.hudStatus.textContent = state.statusText;
+    if (el.connHeadStatus) el.connHeadStatus.textContent = state.statusText;
     var hasSocket = !!state.ws;
     el.connectBtn.textContent = hasSocket ? "断开" : "连接";
     el.connectBtn.classList.toggle("btn-primary", !hasSocket);
@@ -2834,7 +3033,12 @@
     state.tideLevel = null;
     state.tideValue = null;
     state.pressed.clear();
+    resetJoystick(false);
     state.lastIntent = { dx: 0, dy: 0 };
+    if (state.hoverTimer !== null) {
+      window.clearTimeout(state.hoverTimer);
+      state.hoverTimer = null;
+    }
     state.hover = null;
     state.townCounts = null;
     state.lifeCounts = null;
@@ -2848,6 +3052,7 @@
     state.lastFactionSig = "";
     state.lastAchHudText = "";
     state.progression = newProgressionState();
+    if (isMobileLayout() && el.connPanel) setConnCollapsed(false);
     updateHud();
   }
 
@@ -2922,7 +3127,12 @@
     state.tideLevel = null;
     state.tideValue = null;
     state.pressed.clear();
+    resetJoystick(false);
     state.lastIntent = { dx: 0, dy: 0 };
+    if (state.hoverTimer !== null) {
+      window.clearTimeout(state.hoverTimer);
+      state.hoverTimer = null;
+    }
     state.hover = null;
     state.townCounts = null;
     state.lifeCounts = null;
@@ -2941,6 +3151,7 @@
       "，实体 " + (state.ownEntityId === null ? "未绑定" : "#" + state.ownEntityId) +
       "，会话 " + shortId(state.sessionId));
     sendRaw({ type: "ping", t: Date.now() });
+    if (isMobileLayout() && el.connPanel) setConnCollapsed(true);
     updateHud();
   }
 
@@ -4495,6 +4706,7 @@
     var action = selectedSlotAction();
     var active = !!(state.placementMode && action &&
       state.placementSlot === action.info.slot && state.placementKind === action.type);
+    var touchUi = isTouchUi();
     el.placeRow.classList.toggle("hidden", !action);
     el.canvas.classList.toggle("placing", active);
     el.placementBanner.classList.toggle("hidden", !active);
@@ -4513,19 +4725,27 @@
         ? "取消种植模式"
         : "种植" + label + "（消耗 1 个" + label + "，点击地面选择位置）";
       el.placeBtn.setAttribute("aria-label", active ? "取消种植" : "种植" + label);
-      el.placeHint.textContent = "点击地面种植浆果（右键 / Esc 取消）";
+      el.placeHint.textContent = touchUi
+        ? "点击地面种植浆果（点按顶部提示取消）"
+        : "点击地面种植浆果（右键 / Esc 取消）";
       if (active) {
-        el.placementBanner.textContent = "种植模式：点击地面种植浆果（右键/Esc 取消）";
+        el.placementBanner.textContent = touchUi
+          ? "种植模式：点按地面种植浆果 · 点按此处取消"
+          : "种植模式：点击地面种植浆果（右键/Esc 取消）";
       }
     } else {
       el.placeBtn.textContent = active ? "取消放置（" + label + "）" : "放置 " + label;
       el.placeBtn.classList.toggle("active", active);
       el.placeBtn.setAttribute("aria-pressed", active ? "true" : "false");
-      el.placeBtn.title = active ? "取消放置模式" : "放置" + label;
+      el.placeBtn.title = active ? "取消放置模式" : "放置 " + label;
       el.placeBtn.setAttribute("aria-label", active ? "取消放置" : "放置" + label);
-      el.placeHint.textContent = "点击地图选择位置（右键 / Esc 取消）";
+      el.placeHint.textContent = touchUi
+        ? "点击地图选择位置（点按顶部提示取消）"
+        : "点击地图选择位置（右键 / Esc 取消）";
       if (active) {
-        el.placementBanner.textContent = "放置模式：左键点击地图放置「" + cleanText(label, 30) + "」· 右键 / Esc 取消";
+        el.placementBanner.textContent = touchUi
+          ? "放置模式：点按地图放置「" + cleanText(label, 30) + "」· 点按此处取消"
+          : "放置模式：左键点击地图放置「" + cleanText(label, 30) + "」· 右键 / Esc 取消";
       }
     }
   }
@@ -5726,6 +5946,16 @@
   function doRefuel() { sendCommand("refuel", {}); }
   function doSetHome() { sendCommand("sethome", {}); }
   function doDeconstruct() { sendCommand("deconstruct", {}); }
+  var MOBILE_ACTION_HANDLERS = {
+    gather: function () { doGather(); },
+    attack: function () { doAttack(); },
+    drink: function () { doDrink(); },
+    fish: function () { doFish(); },
+    loot: function () { doLoot(); },
+    refuel: function () { doRefuel(); },
+    sethome: function () { doSetHome(); },
+    deconstruct: function () { doDeconstruct(); }
+  };
 
   function onChestStoreClick() {
     var chest = findNearbyChest();
@@ -5749,11 +5979,14 @@
       var v = MOVE_KEYS[code];
       if (v) { dx += v[0]; dy += v[1]; }
     });
+    dx += state.touchIntent.dx || 0;
+    dy += state.touchIntent.dy || 0;
     dx = Math.max(-1, Math.min(1, dx));
     dy = Math.max(-1, Math.min(1, dy));
-    if (dx !== 0 && dy !== 0) {
-      dx = Math.sign(dx) * Math.SQRT1_2;
-      dy = Math.sign(dy) * Math.SQRT1_2;
+    var length = Math.hypot(dx, dy);
+    if (length > 1) {
+      dx /= length;
+      dy /= length;
     }
     return {
       dx: Math.round(dx * 10000) / 10000 || 0,
@@ -5770,10 +6003,113 @@
     }
   }
 
-  function releaseAllKeys() {
-    if (state.pressed.size === 0) return;
-    state.pressed.clear();
+  function resetJoystick(sync) {
+    var pointerId = state.joystickPointerId;
+    state.joystickPointerId = null;
+    if (state.joystickTimer !== null) {
+      window.clearTimeout(state.joystickTimer);
+      state.joystickTimer = null;
+    }
+    if (pointerId !== null && el.mobileJoystick && typeof el.mobileJoystick.releasePointerCapture === "function") {
+      try { el.mobileJoystick.releasePointerCapture(pointerId); } catch (_) { /* ignore */ }
+    }
+    state.touchIntent.dx = 0;
+    state.touchIntent.dy = 0;
+    if (el.mobileJoystick) el.mobileJoystick.classList.remove("active");
+    if (el.mobileJoystickKnob) el.mobileJoystickKnob.style.transform = "translate(-50%, -50%)";
+    if (sync) syncMovement();
+  }
+
+  function flushTouchMove() {
+    if (state.joystickTimer !== null) {
+      window.clearTimeout(state.joystickTimer);
+      state.joystickTimer = null;
+    }
+    state.joystickLastSentAt = Date.now();
     syncMovement();
+  }
+
+  function queueTouchMove() {
+    var elapsed = Date.now() - state.joystickLastSentAt;
+    if (elapsed >= 50) {
+      flushTouchMove();
+      return;
+    }
+    if (state.joystickTimer === null) {
+      state.joystickTimer = window.setTimeout(function () {
+        state.joystickTimer = null;
+        state.joystickLastSentAt = Date.now();
+        syncMovement();
+      }, 50 - elapsed);
+    }
+  }
+
+  function updateJoystickFromPointer(e) {
+    if (!el.mobileJoystick) return;
+    var rect = el.mobileJoystick.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    var cx = rect.left + rect.width / 2;
+    var cy = rect.top + rect.height / 2;
+    var dx = e.clientX - cx;
+    var dy = e.clientY - cy;
+    var maxRadius = rect.width * 0.30;
+    var dist = Math.hypot(dx, dy);
+    if (dist > maxRadius) {
+      dx = dist > 0 ? (dx / dist) * maxRadius : 0;
+      dy = dist > 0 ? (dy / dist) * maxRadius : 0;
+      dist = maxRadius;
+    }
+    if (el.mobileJoystickKnob) {
+      el.mobileJoystickKnob.style.transform = "translate(-50%, -50%) translate(" +
+        dx.toFixed(1) + "px, " + dy.toFixed(1) + "px)";
+    }
+    var norm = maxRadius > 0 ? dist / maxRadius : 0;
+    var deadzone = 0.18;
+    var vx = 0;
+    var vy = 0;
+    if (norm > deadzone && dist > 0) {
+      var magnitude = Math.min(1, (norm - deadzone) / (1 - deadzone));
+      vx = (dx / dist) * magnitude;
+      vy = (dy / dist) * magnitude;
+      vx = Math.round(vx * 100) / 100;
+      vy = Math.round(vy * 100) / 100;
+    }
+    state.touchIntent.dx = vx;
+    state.touchIntent.dy = vy;
+    queueTouchMove();
+  }
+
+  function onJoystickPointerDown(e) {
+    if (state.joystickPointerId !== null) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    state.joystickPointerId = e.pointerId;
+    state.joystickLastSentAt = 0;
+    if (el.mobileJoystick) {
+      el.mobileJoystick.classList.add("active");
+      try { el.mobileJoystick.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+    }
+    updateJoystickFromPointer(e);
+  }
+
+  function onJoystickPointerMove(e) {
+    if (e.pointerId !== state.joystickPointerId) return;
+    e.preventDefault();
+    updateJoystickFromPointer(e);
+  }
+
+  function onJoystickPointerUp(e) {
+    if (e.pointerId !== state.joystickPointerId) return;
+    e.preventDefault();
+    resetJoystick(true);
+  }
+
+  function releaseAllKeys() {
+    var hadInput = state.pressed.size > 0 || state.touchIntent.dx !== 0 || state.touchIntent.dy !== 0 ||
+      state.joystickPointerId !== null;
+    state.pressed.clear();
+    resetJoystick(false);
+    if (hadInput) syncMovement();
   }
 
   function isTypingTarget(target) {
@@ -5816,7 +6152,20 @@
   }
 
   function onCanvasClick(e) {
-    if (!state.placementMode) return;
+    if (!state.placementMode) {
+      if (isTouchUi()) {
+        var hoverRect = el.canvas.getBoundingClientRect();
+        if (hoverRect.width > 0 && hoverRect.height > 0) {
+          state.hover = { x: e.clientX - hoverRect.left, y: e.clientY - hoverRect.top };
+          if (state.hoverTimer !== null) window.clearTimeout(state.hoverTimer);
+          state.hoverTimer = window.setTimeout(function () {
+            state.hoverTimer = null;
+            state.hover = null;
+          }, 3200);
+        }
+      }
+      return;
+    }
     var info = selectedSlotInfo();
     var action = selectedSlotAction();
     if (!info || !action || state.placementSlot !== info.slot || state.placementKind !== action.type) {
@@ -7746,6 +8095,39 @@
   // ---------------------------------------------------------------------
   // Init and event wiring
   // ---------------------------------------------------------------------
+  function setConnCollapsed(collapsed) {
+    if (!el.connPanel || !el.connToggle) return;
+    el.connPanel.classList.toggle("collapsed", !!collapsed);
+    el.connToggle.textContent = collapsed ? "展开" : "收起";
+    el.connToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  }
+
+  function syncMobileLayout() {
+    if (!el.connPanel) return;
+    var layout = document.querySelector(".layout");
+    var leftCol = document.querySelector(".left-col");
+    var chatPanel = document.querySelector(".chat-panel");
+    var sidebar = document.querySelector(".sidebar");
+    var statsPanel = document.getElementById("stats-panel");
+    if (isMobileLayout()) {
+      if (layout && leftCol && el.connPanel.parentNode !== layout) {
+        layout.insertBefore(el.connPanel, leftCol);
+      }
+      if (statsPanel && chatPanel && leftCol && statsPanel.parentNode !== leftCol) {
+        leftCol.insertBefore(statsPanel, chatPanel);
+      }
+      setConnCollapsed(state.joined);
+    } else {
+      setConnCollapsed(false);
+      if (sidebar && el.connPanel.parentNode !== sidebar) {
+        sidebar.insertBefore(el.connPanel, sidebar.firstChild);
+      }
+      if (sidebar && statsPanel && statsPanel.parentNode !== sidebar) {
+        sidebar.insertBefore(statsPanel, el.connPanel ? el.connPanel.nextSibling : sidebar.firstChild);
+      }
+    }
+  }
+
   function init() {
     var key = loadStoredKey().trim();
     if (!key || key.length > 128 || /[\u0000-\u001f]/.test(key)) {
@@ -7786,6 +8168,33 @@
     el.btnRefuel.addEventListener("click", doRefuel);
     el.btnSetHome.addEventListener("click", doSetHome);
     el.btnDeconstruct.addEventListener("click", doDeconstruct);
+    Array.prototype.forEach.call(document.querySelectorAll("[data-mobile-action]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var name = btn.getAttribute("data-mobile-action");
+        var handler = name && Object.prototype.hasOwnProperty.call(MOBILE_ACTION_HANDLERS, name)
+          ? MOBILE_ACTION_HANDLERS[name]
+          : null;
+        if (handler) handler();
+      });
+    });
+    if (el.connToggle) {
+      el.connToggle.addEventListener("click", function () {
+        if (!el.connPanel) return;
+        setConnCollapsed(!el.connPanel.classList.contains("collapsed"));
+      });
+    }
+    if (el.mobileJoystick) {
+      el.mobileJoystick.addEventListener("pointerdown", onJoystickPointerDown);
+      el.mobileJoystick.addEventListener("pointermove", onJoystickPointerMove);
+      el.mobileJoystick.addEventListener("pointerup", onJoystickPointerUp);
+      el.mobileJoystick.addEventListener("pointercancel", onJoystickPointerUp);
+      el.mobileJoystick.addEventListener("lostpointercapture", onJoystickPointerUp);
+    }
+    if (mobileMq) {
+      if (typeof mobileMq.addEventListener === "function") mobileMq.addEventListener("change", syncMobileLayout);
+      else if (typeof mobileMq.addListener === "function") mobileMq.addListener(syncMobileLayout);
+    }
+    syncMobileLayout();
     el.chestStoreBtn.addEventListener("click", onChestStoreClick);
     el.placeBtn.addEventListener("click", togglePlacement);
     el.questRefreshBtn.addEventListener("click", function () { requestQuestStatus(true); });
@@ -7802,6 +8211,9 @@
 
     el.canvas.addEventListener("click", onCanvasClick);
     el.canvas.addEventListener("contextmenu", onCanvasContextMenu);
+    el.placementBanner.addEventListener("click", function () {
+      if (state.placementMode) setPlacement(false);
+    });
     el.canvas.addEventListener("mousemove", onCanvasHover);
     el.canvas.addEventListener("mouseleave", onCanvasLeave);
     window.addEventListener("keydown", onKeyDown);
