@@ -18,9 +18,11 @@ scenarios use the unchanged survival trace schema — only `meta.gameId`, the
 island-life reuses existing `villager`/`shelter`/`campfire`/`rabbit`/`boar`/
 `wolf`/resource kinds). For island-life the legacy `ecology` sample field
 remains at its initial values because the legacy daily ecology is skipped, and
-`LifeEcology` (including its persisted `stats` counters) is not traced (no
-schema change); broadcast `life-event` payload additions (`byName`, cause-free
-death text) are game events and likewise do not alter trace lines.
+`LifeEcology` (including its persisted `stats` counters), `LifeSettlements`/
+`LifeAgent` stage/settlement membership and broadcast `life-event` payloads
+(`byName`, cause-free death text, `settlement`/`stage`/`leisure`) are not
+traced (no schema change); they are game state/events and do not alter trace
+lines.
 
 The trace is **JSON Lines** (UTF-8, one JSON object per line, each line
 terminated by `\n`):
@@ -125,9 +127,12 @@ entries. The recorder then writes `meta.gameId: "survival-island-town"` or
 `SURVIVAL_WORLD_SCALE`/`SURVIVAL_ISLET_SEED`), while the JSONL record fields
 and schema stay identical to default survival; the default 2-day island-town
 lab completes 42 buildings at tick 1900 and the default 2-day island-life lab
-keeps 50/50 islanders (0 deaths, ~0.56 ms/tick; 5-, 10- and 20-day default
-probes also keep 50/50 survivors with 0 NPC deaths and rabbits/boars
-food-limited below caps) with the unchanged schema.
+keeps 50/50 islanders (0 deaths, ~0.54–0.58 ms/tick, 3 settlements: 1 camp/2
+village, transitions advanced 5/regressed 0/dissolved 0; 5-, 10- and 20-day
+default probes also keep 50/50 survivors with 0 NPC deaths, day 20 has 4
+settlements 1 survival/2 village/1 town with transitions regressed 9 /
+dissolved 0, and rabbits/boars stay food-limited below caps) with the
+unchanged schema.
 
 Then start the observer server and open the live dashboard:
 
@@ -749,7 +754,8 @@ drag-and-drop) consumes either trace format directly, with no build step. The
 format is detected from the first `meta` line (`spaces` = Survival Island,
 including `meta.gameId === "survival-island-town"` and
 `meta.gameId === "survival-island-life"` — trace schema unchanged;
-`LifeEcology.stats` and life-event fields such as `byName` are not traced —
+`LifeEcology.stats`, `LifeSettlements`/stages and life-event fields/events
+such as `byName`, `settlement`/`stage`/`leisure` are not traced —
 and `meta.gameId === "town"` or `meta.map` without `spaces` = town), and the
 UI switches map renderer,
 legends, filters, stats sections, band and charts accordingly while keeping

@@ -88,8 +88,39 @@ export interface IslandLifeSimResult {
     rests: number;
     heals: number;
     refuels: number;
+    leisure: number;
   };
   actionFailures: Record<string, number>;
+  leisures: number;
+  settlements: {
+    count: number;
+    totalMembers: number;
+    unaffiliated: number;
+    byStage: Record<string, number>;
+    transitions: {
+      founded: number;
+      merged: number;
+      advanced: number;
+      regressed: number;
+      dissolved: number;
+    };
+    list: Array<{
+      id: string;
+      x: number;
+      y: number;
+      stage: string;
+      members: number;
+      campfires: number;
+      litCampfires: number;
+      shelters: number;
+      shelterCapacity: number;
+      tools: number;
+      foodUnits: number;
+      stableTicks: number;
+      foundedTick: number;
+      stageSinceTick: number;
+    }>;
+  };
   population: {
     initial: number;
     survivors: number;
@@ -422,6 +453,15 @@ export async function runIslandLifeSim(options: SimOptions): Promise<IslandLifeS
     actions: { ...stats.actions },
     actionTotals: { ...stats.actionTotals },
     actionFailures: { ...stats.actionFailures },
+    leisures: stats.actionTotals.leisure,
+    settlements: {
+      count: stats.settlements.count,
+      totalMembers: stats.settlements.totalMembers,
+      unaffiliated: stats.settlements.unaffiliated,
+      byStage: { ...stats.settlements.byStage },
+      transitions: { ...stats.settlements.transitions },
+      list: stats.settlements.list.map((settlement) => ({ ...settlement })),
+    },
     population: {
       initial: stats.npcCount,
       survivors: stats.survivors,
@@ -473,7 +513,7 @@ function printSummary(result: IslandLifeSimResult, quiet: boolean): void {
     `goals=${JSON.stringify(result.goals)} actions=${JSON.stringify(result.actions)}`,
   );
   console.log(
-    `actionTotals=${JSON.stringify(result.actionTotals)}`,
+    `actionTotals=${JSON.stringify(result.actionTotals)} leisures=${result.leisures}`,
   );
   console.log(
     `animals=${JSON.stringify(result.animals.counts)} births=${JSON.stringify(result.animals.births)}` +
@@ -490,6 +530,16 @@ function printSummary(result: IslandLifeSimResult, quiet: boolean): void {
   );
   console.log(
     `social=${JSON.stringify(result.social)} events=${JSON.stringify(result.events)}`,
+  );
+  console.log(
+    `settlements=${JSON.stringify({
+      count: result.settlements.count,
+      totalMembers: result.settlements.totalMembers,
+      unaffiliated: result.settlements.unaffiliated,
+      byStage: result.settlements.byStage,
+      transitions: result.settlements.transitions,
+      list: result.settlements.list,
+    })}`,
   );
 }
 

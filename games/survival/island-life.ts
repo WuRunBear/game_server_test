@@ -106,6 +106,296 @@ import {
 } from "./life-goap.js";
 
 // ---------------------------------------------------------------------------
+// Life stages and settlement readiness
+// ---------------------------------------------------------------------------
+
+export const LIFE_STAGE_ORDER = ["survival", "camp", "village", "town"] as const;
+export type LifeStage = (typeof LIFE_STAGE_ORDER)[number];
+
+export const LIFE_STAGE_LABELS: Readonly<Record<LifeStage, string>> = Object.freeze({
+  survival: "求生",
+  camp: "营地",
+  village: "村落",
+  town: "城镇",
+});
+
+/** Fixed cadence (ticks) of the settlement aggregation system. */
+export const LIFE_SETTLEMENT_STEP_TICKS = 30;
+/** Structures closer than this are linked into the same settlement cluster. */
+export const LIFE_SETTLEMENT_LINK_RADIUS = 12;
+/** Cluster centers closer than this are merged (keeping the min id). */
+export const LIFE_SETTLEMENT_MERGE_RADIUS = 15;
+/** Unaffiliated islanders within this distance of a settlement center join it. */
+export const LIFE_SETTLEMENT_JOIN_RADIUS = 26;
+/**
+ * Bounded radius retained for membership hysteresis: an existing member who
+ * is outside JOIN_RADIUS keeps membership only while still nearest to its
+ * settlement and within this distance (not an island-wide ghost link).
+ */
+export const LIFE_SETTLEMENT_STAY_RADIUS = 38;
+/** Max center drift when matching a fresh structure cluster to a saved id. */
+export const LIFE_SETTLEMENT_MATCH_RADIUS = 16;
+/** Clear radius around the settlement center kept free of new structures. */
+export const LIFE_SETTLEMENT_CENTER_CLEAR_RADIUS = 2.5;
+/** Deterministic build ring around the settlement center (stays inside LINK). */
+export const LIFE_SETTLEMENT_BUILD_RING_MIN = 2.6;
+export const LIFE_SETTLEMENT_BUILD_RING_MAX = 5.5;
+/** Carried edible units a member is assumed to consume per game day. */
+export const LIFE_SETTLEMENT_FOOD_UNITS_PER_MEMBER_DAY = 2;
+/** Sustained-tick hysteresis before a settlement regresses one stage. */
+export const LIFE_STAGE_REGRESS_TICKS: Readonly<
+  Record<Exclude<LifeStage, "survival">, number>
+> = Object.freeze({
+  camp: 180,
+  village: 240,
+  town: 300,
+});
+
+export interface LifeSettlementMetrics {
+  members: number;
+  campfires: number;
+  litCampfires: number;
+  shelters: number;
+  shelterCapacity: number;
+  tools: number;
+  foodUnits: number;
+  foodDays: number;
+  avgHunger: number;
+  avgThirst: number;
+  avgWarmth: number;
+  avgHealth: number;
+  criticalNeeds: number;
+  structures: number;
+}
+
+export interface LifeStageThresholds {
+  minMembers: number;
+  minStructures: number;
+  minCampfires: number;
+  minLitCampfires: number;
+  minShelters: number;
+  /** Shelter capacity must be >= ceil(members * ratio). */
+  minShelterCapacityRatio: number;
+  minTools: number;
+  minFoodDays: number;
+  minAvgHunger: number;
+  minAvgThirst: number;
+  minAvgWarmth: number;
+  minAvgHealth: number;
+  maxCriticalNeeds: number;
+  minStableTicks: number;
+}
+
+export const LIFE_STAGE_THRESHOLDS: Readonly<
+  Record<Exclude<LifeStage, "survival">, LifeStageThresholds>
+> = Object.freeze({
+  camp: Object.freeze({
+    minMembers: 3,
+    minStructures: 1,
+    minCampfires: 0,
+    minLitCampfires: 0,
+    minShelters: 0,
+    minShelterCapacityRatio: 0,
+    minTools: 0,
+    minFoodDays: 0,
+    minAvgHunger: 45,
+    minAvgThirst: 45,
+    minAvgWarmth: 40,
+    minAvgHealth: 70,
+    maxCriticalNeeds: 0,
+    minStableTicks: 90,
+  }),
+  village: Object.freeze({
+    minMembers: 8,
+    minStructures: 2,
+    minCampfires: 1,
+    minLitCampfires: 1,
+    minShelters: 1,
+    minShelterCapacityRatio: 0.5,
+    minTools: 2,
+    minFoodDays: 0.1,
+    minAvgHunger: 45,
+    minAvgThirst: 45,
+    minAvgWarmth: 40,
+    minAvgHealth: 70,
+    maxCriticalNeeds: 0,
+    minStableTicks: 210,
+  }),
+  town: Object.freeze({
+    minMembers: 15,
+    minStructures: 3,
+    minCampfires: 2,
+    minLitCampfires: 1,
+    minShelters: 3,
+    minShelterCapacityRatio: 1,
+    minTools: 4,
+    minFoodDays: 0.2,
+    minAvgHunger: 45,
+    minAvgThirst: 45,
+    minAvgWarmth: 40,
+    minAvgHealth: 70,
+    maxCriticalNeeds: 0,
+    minStableTicks: 360,
+  }),
+});
+
+export const LIFE_STAGE_STABILITY: Readonly<{
+  maxCriticalNeeds: number;
+  minAvgHunger: number;
+  minAvgThirst: number;
+  minAvgWarmth: number;
+  minAvgHealth: number;
+}> = Object.freeze({
+  maxCriticalNeeds: 0,
+  minAvgHunger: 45,
+  minAvgThirst: 45,
+  minAvgWarmth: 40,
+  minAvgHealth: 70,
+});
+
+export interface LifeStageEvaluationInput {
+  currentStage: LifeStage;
+  metrics: LifeSettlementMetrics;
+  stableTicks: number;
+  regressTicks: number;
+  stepTicks: number;
+}
+
+export interface LifeStageEvaluationResult {
+  stage: LifeStage;
+  advanced: boolean;
+  regressed: boolean;
+  stable: boolean;
+  stableTicks: number;
+  regressTicks: number;
+}
+
+export function isLifeSettlementStable(metrics: LifeSettlementMetrics): boolean {
+  if (metrics.members <= 0) return false;
+  return (
+    metrics.criticalNeeds <= LIFE_STAGE_STABILITY.maxCriticalNeeds &&
+    metrics.avgHunger >= LIFE_STAGE_STABILITY.minAvgHunger &&
+    metrics.avgThirst >= LIFE_STAGE_STABILITY.minAvgThirst &&
+    metrics.avgWarmth >= LIFE_STAGE_STABILITY.minAvgWarmth &&
+    metrics.avgHealth >= LIFE_STAGE_STABILITY.minAvgHealth
+  );
+}
+
+export function meetsLifeStageThresholds(
+  stage: Exclude<LifeStage, "survival">,
+  metrics: LifeSettlementMetrics,
+): boolean {
+  const t = LIFE_STAGE_THRESHOLDS[stage];
+  return (
+    metrics.members >= t.minMembers &&
+    metrics.structures >= t.minStructures &&
+    metrics.campfires >= t.minCampfires &&
+    metrics.litCampfires >= t.minLitCampfires &&
+    metrics.shelters >= t.minShelters &&
+    metrics.shelterCapacity >= Math.ceil(metrics.members * t.minShelterCapacityRatio) &&
+    metrics.tools >= t.minTools &&
+    metrics.foodDays >= t.minFoodDays &&
+    metrics.avgHunger >= t.minAvgHunger &&
+    metrics.avgThirst >= t.minAvgThirst &&
+    metrics.avgWarmth >= t.minAvgWarmth &&
+    metrics.avgHealth >= t.minAvgHealth &&
+    metrics.criticalNeeds <= t.maxCriticalNeeds
+  );
+}
+
+export function lifeStageRegressionCondition(
+  stage: LifeStage,
+  metrics: LifeSettlementMetrics,
+): boolean {
+  if (stage === "survival") return false;
+  if (metrics.members <= 0) return true;
+  const structures = metrics.campfires + metrics.shelters;
+  if (structures <= 0) return true;
+  const crisis =
+    metrics.criticalNeeds >= Math.max(1, Math.ceil(metrics.members * 0.3)) ||
+    metrics.avgHunger < 25 ||
+    metrics.avgThirst < 25 ||
+    metrics.avgWarmth < 25 ||
+    metrics.avgHealth < 40 ||
+    (metrics.foodDays <= 0 && metrics.avgHunger < 45);
+  if (crisis) return true;
+  if (stage === "camp") return metrics.members < 2;
+  const minLit = stage === "village"
+    ? LIFE_STAGE_THRESHOLDS.village.minLitCampfires
+    : LIFE_STAGE_THRESHOLDS.town.minLitCampfires;
+  if (stage === "village") {
+    return (
+      metrics.members < 6 ||
+      metrics.shelters < 1 ||
+      metrics.campfires < 1 ||
+      metrics.litCampfires < minLit
+    );
+  }
+  return (
+    metrics.members < 12 ||
+    metrics.shelters < 2 ||
+    metrics.campfires < 1 ||
+    metrics.litCampfires < minLit
+  );
+}
+
+/**
+ * Pure per-cadence stage evaluation: advances at most one stage when all next
+ * stage thresholds are met after sustained stability; regresses at most one
+ * stage only after the regression condition holds for the full hysteresis
+ * window so crises never flicker stages tick-to-tick.
+ */
+export function evaluateLifeSettlementStage(
+  input: LifeStageEvaluationInput,
+): LifeStageEvaluationResult {
+  const { currentStage, metrics } = input;
+  const step = Math.max(0, input.stepTicks);
+  const stable = isLifeSettlementStable(metrics);
+  const stableTicks = stable ? Math.max(0, input.stableTicks) + step : 0;
+  const currentIndex = LIFE_STAGE_ORDER.indexOf(currentStage);
+  const next = LIFE_STAGE_ORDER[currentIndex + 1];
+  if (next !== undefined) {
+    const nextKey = next as Exclude<LifeStage, "survival">;
+    if (
+      meetsLifeStageThresholds(nextKey, metrics) &&
+      stableTicks >= LIFE_STAGE_THRESHOLDS[nextKey].minStableTicks
+    ) {
+      return {
+        stage: next,
+        advanced: true,
+        regressed: false,
+        stable,
+        stableTicks: 0,
+        regressTicks: 0,
+      };
+    }
+  }
+  let regressTicks = 0;
+  if (currentStage !== "survival" && lifeStageRegressionCondition(currentStage, metrics)) {
+    regressTicks = Math.max(0, input.regressTicks) + step;
+    if (regressTicks >= LIFE_STAGE_REGRESS_TICKS[currentStage]) {
+      const previous = LIFE_STAGE_ORDER[currentIndex - 1] ?? "survival";
+      return {
+        stage: previous,
+        advanced: false,
+        regressed: true,
+        stable,
+        stableTicks: 0,
+        regressTicks: 0,
+      };
+    }
+  }
+  return {
+    stage: currentStage,
+    advanced: false,
+    regressed: false,
+    stable,
+    stableTicks,
+    regressTicks,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Components and content
 // ---------------------------------------------------------------------------
 
@@ -147,6 +437,32 @@ export interface LifeAgentComponent {
   health: number;
   goal: string;
   action: string;
+  /** Persisted settlement membership (null when unaffiliated). */
+  settlementId: string | null;
+  /** Runtime stage of the member's settlement, or "survival" when unaffiliated. */
+  stage: LifeStage;
+}
+
+export interface LifeSettlement {
+  id: string;
+  x: number;
+  y: number;
+  stage: LifeStage;
+  members: number;
+  campfires: number;
+  litCampfires: number;
+  shelters: number;
+  shelterCapacity: number;
+  tools: number;
+  foodUnits: number;
+  stableTicks: number;
+  foundedTick: number;
+  stageSinceTick: number;
+}
+
+export interface LifeSettlementsComponent {
+  settlements: LifeSettlement[];
+  nextId: number;
 }
 
 export interface LifeBondEntry {
@@ -193,6 +509,12 @@ export const LifeShelter = defineComponent<LifeShelterComponent>("LifeShelter", 
   replicateEveryTicks: 8,
 });
 
+export const LifeSettlements = defineComponent<LifeSettlementsComponent>("LifeSettlements", {
+  replicated: true,
+  persist: true,
+  replicateEveryTicks: 10,
+});
+
 /** Scenario-only components (never appended to the default ALL_COMPONENTS). */
 export const ISLAND_LIFE_COMPONENTS = [
   Villager,
@@ -201,6 +523,7 @@ export const ISLAND_LIFE_COMPONENTS = [
   LifeAgent,
   LifeBonds,
   LifeShelter,
+  LifeSettlements,
 ] as const;
 
 export const LIFE_SHELTER_CAPACITY = 6;
@@ -217,6 +540,12 @@ export interface IslandLifeContentPayload extends ContentPayload {
     npcCount: number;
     ecologyGrid: number;
     ecologyStepTicks: number;
+    stages: {
+      order: LifeStage[];
+      labels: Record<LifeStage, string>;
+      thresholds: Record<Exclude<LifeStage, "survival">, LifeStageThresholds>;
+      regressTicks: Record<Exclude<LifeStage, "survival">, number>;
+    };
   };
   life: {
     goals: string[];
@@ -240,6 +569,7 @@ export const ISLAND_LIFE_GOAL_CODES = [
   "socialize",
   "shelter",
   "heal",
+  "leisure",
   "idle",
 ] as const;
 
@@ -258,6 +588,7 @@ export const ISLAND_LIFE_ACTION_CODES = [
   "warming",
   "talking",
   "healing",
+  "relaxing",
 ] as const;
 
 /** Scenario-only content payload: default content plus living-island metadata. */
@@ -272,6 +603,16 @@ export function buildIslandLifeContentPayload(): IslandLifeContentPayload {
       npcCount: config.npcCount,
       ecologyGrid: LIFE_ECOLOGY_SIZE,
       ecologyStepTicks: LIFE_ECOLOGY_STEP_TICKS,
+      stages: {
+        order: [...LIFE_STAGE_ORDER],
+        labels: { ...LIFE_STAGE_LABELS },
+        thresholds: {
+          camp: { ...LIFE_STAGE_THRESHOLDS.camp },
+          village: { ...LIFE_STAGE_THRESHOLDS.village },
+          town: { ...LIFE_STAGE_THRESHOLDS.town },
+        },
+        regressTicks: { ...LIFE_STAGE_REGRESS_TICKS },
+      },
     },
     life: {
       goals: [...ISLAND_LIFE_GOAL_CODES],
@@ -310,6 +651,8 @@ export const ISLAND_LIFE_FISH_TICKS = 40;
 export const ISLAND_LIFE_GATHER_TICKS = 16;
 export const ISLAND_LIFE_WARM_TICKS = 16;
 export const ISLAND_LIFE_HEAL_TICKS = 12;
+export const ISLAND_LIFE_LEISURE_TICKS = 30;
+export const ISLAND_LIFE_LEISURE_COOLDOWN_TICKS = 420;
 export const ISLAND_LIFE_MAX_REST_TICKS = 600;
 export const ISLAND_LIFE_REST_ENERGY_PER_SEC = 6.5;
 export const ISLAND_LIFE_FISH_MIN_STOCK = 8;
@@ -906,7 +1249,10 @@ export type LifeEventKind =
   | "craft"
   | "share"
   | "cook"
-  | "shelter";
+  | "shelter"
+  | "settlement"
+  | "stage"
+  | "leisure";
 
 export interface LifeEventPayload {
   kind: LifeEventKind;
@@ -924,6 +1270,14 @@ export interface LifeEventPayload {
   toId?: string;
   toName?: string;
   item?: string;
+  phase?: "founded" | "merged" | "advanced" | "regressed" | "dissolved";
+  settlementId?: string;
+  /** For a merge event: the settlement id absorbed into settlementId. */
+  absorbedId?: string;
+  fromStage?: LifeStage;
+  toStage?: LifeStage;
+  members?: number;
+  stage?: LifeStage;
 }
 
 export interface LifeSpeechPayload {
@@ -1027,6 +1381,7 @@ export interface LifeNpcRuntime {
   nav: LifeMoveNavState;
   huntAttackReadyTick: number;
   lastTalkTick: number;
+  nextLeisureTick: number;
   idleNextWanderTick: number;
   idleTargetX: number | null;
   idleTargetY: number | null;
@@ -1066,6 +1421,12 @@ export interface LifeStatsCounters {
   talks: number;
   speeches: number;
   shares: number;
+  leisures: number;
+  settlementFounded: number;
+  settlementMerged: number;
+  settlementDissolved: number;
+  stageAdvanced: number;
+  stageRegressed: number;
   npcDeaths: number;
   npcDeathsByCause: Record<string, number>;
   animalBirths: Record<LifeSpecies, number>;
@@ -1097,6 +1458,12 @@ function createEmptyCounters(): LifeStatsCounters {
     talks: 0,
     speeches: 0,
     shares: 0,
+    leisures: 0,
+    settlementFounded: 0,
+    settlementMerged: 0,
+    settlementDissolved: 0,
+    stageAdvanced: 0,
+    stageRegressed: 0,
     npcDeaths: 0,
     npcDeathsByCause: {},
     animalBirths: { rabbit: 0, boar: 0, wolf: 0 },
@@ -1136,6 +1503,9 @@ interface LifeRuntime {
   talkReservations: Map<EntityId, EntityId>;
   siteReservations: Map<string, EntityId>;
   pairTalkCooldown: Map<string, number>;
+  settlementRegressTicks: Map<string, number>;
+  settlementMetrics: Map<string, LifeSettlementMetrics>;
+  settlementStructureEids: Map<string, Set<EntityId>>;
   stats: LifeStatsCounters;
 }
 
@@ -1196,6 +1566,7 @@ function createRuntimeForWorld(world: World): LifeRuntime {
       nav: createLifeMoveNavState(),
       huntAttackReadyTick: 0,
       lastTalkTick: -10000,
+      nextLeisureTick: 0,
       idleNextWanderTick: world.tick + (hash32(eid, seed, 0x92) % 180),
       idleTargetX: null,
       idleTargetY: null,
@@ -1261,6 +1632,18 @@ function createRuntimeForWorld(world: World): LifeRuntime {
   }
 
   const persistedEcology = world.getComponent(worldEid, LifeEcology);
+  const settlementMetrics = new Map<string, LifeSettlementMetrics>();
+  const persistedSettlements = world.getComponent(worldEid, LifeSettlements);
+  if (persistedSettlements) {
+    for (const settlement of persistedSettlements.settlements) {
+      // Recompute real member needs/tools/food from restored components rather
+      // than gating on placeholder averages until the next cadence.
+      settlementMetrics.set(
+        settlement.id,
+        computeRestoredSettlementMetrics(world, settlement),
+      );
+    }
+  }
   const runtime: LifeRuntime = {
     worldEid,
     map,
@@ -1275,6 +1658,11 @@ function createRuntimeForWorld(world: World): LifeRuntime {
     talkReservations: new Map(),
     siteReservations: new Map(),
     pairTalkCooldown: new Map(),
+    // Stage/stableTicks persist; the transient regression hysteresis window
+    // intentionally resets on restore (documented behavior).
+    settlementRegressTicks: new Map(),
+    settlementMetrics,
+    settlementStructureEids: new Map(),
     stats:
       persistedEcology?.stats !== undefined
         ? cloneCounters(persistedEcology.stats)
@@ -1410,6 +1798,7 @@ export function spawnIslandLifeWorld(world: World): void {
   const seed = config.seed;
 
   world.setComponent(worldEid, LifeEcology, createInitialLifeEcology(map, seed));
+  world.setComponent(worldEid, LifeSettlements, { settlements: [], nextId: 1 });
 
   // Attach LifeCreature to the existing initial rabbits/boars (main island and
   // islet; main-island creatures are simulated by the life animal system).
@@ -1492,6 +1881,8 @@ export function spawnIslandLifeWorld(world: World): void {
             health: 100,
             goal: "idle",
             action: "idle",
+            settlementId: null,
+            stage: "survival",
           },
         ],
         [LifeBonds, { bonds: [] }],
@@ -1528,6 +1919,114 @@ export function saveIslandLifeState(): IslandLifeSnapshotState {
     isletWidth: ISLET_WIDTH,
     isletHeight: ISLET_HEIGHT,
   };
+}
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validateLifeSettlementEntry(settlement: unknown): asserts settlement is LifeSettlement {
+  if (!isPlainObject(settlement)) {
+    throw new Error("Island life snapshot has an invalid LifeSettlements entry");
+  }
+  const id = settlement.id;
+  if (typeof id !== "string" || !/^settlement-[1-9]\d*$/.test(id)) {
+    throw new Error("Island life snapshot has an invalid settlement id");
+  }
+  if (typeof settlement.x !== "number" || !Number.isFinite(settlement.x)) {
+    throw new Error(`Island life snapshot settlement ${id} has an invalid x`);
+  }
+  if (typeof settlement.y !== "number" || !Number.isFinite(settlement.y)) {
+    throw new Error(`Island life snapshot settlement ${id} has an invalid y`);
+  }
+  if (!LIFE_STAGE_ORDER.includes(settlement.stage as LifeStage)) {
+    throw new Error(`Island life snapshot settlement ${id} has an invalid stage`);
+  }
+  for (const key of [
+    "members",
+    "campfires",
+    "litCampfires",
+    "shelters",
+    "shelterCapacity",
+    "tools",
+    "foodUnits",
+    "stableTicks",
+    "foundedTick",
+    "stageSinceTick",
+  ] as const) {
+    if (!isNonNegativeSafeInteger(settlement[key])) {
+      throw new Error(`Island life snapshot settlement ${id} has an invalid ${key}`);
+    }
+  }
+  if ((settlement.litCampfires as number) > (settlement.campfires as number)) {
+    throw new Error(`Island life snapshot settlement ${id} has litCampfires > campfires`);
+  }
+}
+
+/**
+ * Rebuild runtime settlement metrics from the restored world instead of
+ * trusting placeholder averages until the next settlement cadence.
+ */
+function computeRestoredSettlementMetrics(
+  world: World,
+  settlement: LifeSettlement,
+): LifeSettlementMetrics {
+  const members: EntityId[] = [];
+  for (const eid of world.query(LifeAgent)) {
+    if (!world.hasEntity(eid)) continue;
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    const agent = world.getComponent(eid, LifeAgent);
+    if (agent?.settlementId === settlement.id) members.push(eid);
+  }
+  const base = computeLifeSettlementMemberMetrics(world, members);
+  const structures = settlement.campfires + settlement.shelters;
+  return {
+    ...base,
+    campfires: settlement.campfires,
+    litCampfires: settlement.litCampfires,
+    shelters: settlement.shelters,
+    shelterCapacity: settlement.shelterCapacity,
+    structures,
+  };
+}
+
+function validateRestoredLifeAgents(
+  world: World,
+  settlementById: ReadonlyMap<string, LifeSettlement>,
+): void {
+  for (const eid of world.query(LifeAgent)) {
+    if (!world.hasEntity(eid)) continue;
+    const agent: unknown = world.getComponent(eid, LifeAgent);
+    if (!isPlainObject(agent)) {
+      throw new Error(`Island life snapshot LifeAgent ${eid} is not a plain object`);
+    }
+    if (agent.settlementId !== null && typeof agent.settlementId !== "string") {
+      throw new Error(
+        `Island life snapshot LifeAgent ${eid} has an invalid settlementId`,
+      );
+    }
+    if (!LIFE_STAGE_ORDER.includes(agent.stage as LifeStage)) {
+      throw new Error(`Island life snapshot LifeAgent ${eid} has an invalid stage`);
+    }
+    if (typeof agent.settlementId === "string") {
+      const settlement = settlementById.get(agent.settlementId);
+      if (!settlement) {
+        throw new Error(
+          `Island life snapshot LifeAgent ${eid} references unknown settlement ${agent.settlementId}`,
+        );
+      }
+      if (agent.stage !== settlement.stage) {
+        throw new Error(
+          `Island life snapshot LifeAgent ${eid} stage does not match settlement ${settlement.id}`,
+        );
+      }
+    } else if (agent.stage !== "survival") {
+      throw new Error(
+        `Island life snapshot unaffiliated LifeAgent ${eid} must have stage survival`,
+      );
+    }
+  }
 }
 
 export function restoreIslandLifeState(world: World, state: unknown): void {
@@ -1574,6 +2073,36 @@ export function restoreIslandLifeState(world: World, state: unknown): void {
   if (worldEid === undefined || !world.hasComponent(worldEid, LifeEcology)) {
     throw new Error("Island life snapshot is missing LifeEcology state");
   }
+  const settlements = world.getComponent(worldEid, LifeSettlements);
+  if (
+    !settlements ||
+    !isPlainObject(settlements) ||
+    !Array.isArray(settlements.settlements) ||
+    !Number.isSafeInteger(settlements.nextId) ||
+    settlements.nextId < 1
+  ) {
+    throw new Error("Island life snapshot is missing or invalid LifeSettlements state");
+  }
+  const settlementIds = new Map<string, LifeSettlement>();
+  let maxNumericId = 0;
+  for (const settlement of settlements.settlements) {
+    validateLifeSettlementEntry(settlement);
+    if (settlementIds.has(settlement.id)) {
+      throw new Error(`Island life snapshot has duplicate settlement id ${settlement.id}`);
+    }
+    const numeric = Number(settlement.id.slice("settlement-".length));
+    if (!Number.isSafeInteger(numeric) || numeric < 1) {
+      throw new Error(`Island life snapshot has an invalid settlement id ${settlement.id}`);
+    }
+    maxNumericId = Math.max(maxNumericId, numeric);
+    settlementIds.set(settlement.id, settlement);
+  }
+  if (settlements.nextId <= maxNumericId) {
+    throw new Error(
+      `Island life snapshot nextId ${settlements.nextId} must be greater than max settlement id ${maxNumericId}`,
+    );
+  }
+  validateRestoredLifeAgents(world, settlementIds);
 }
 
 export function advanceIslandLifeOffline(world: World, context: OfflineAdvanceContext): void {
@@ -2926,6 +3455,744 @@ export const lifeAnimalSystem: System = (ctx: GameContext): void => {
 };
 
 // ---------------------------------------------------------------------------
+// Settlement aggregation (clusters of campfires/shelters + member assignment)
+// ---------------------------------------------------------------------------
+
+const LIFE_TOOL_ITEM_IDS: ReadonlySet<string> = new Set([
+  "spear",
+  "fishing_rod",
+  "axe",
+  "pickaxe",
+  "iron_axe",
+  "iron_spear",
+]);
+const LIFE_FOOD_ITEM_IDS: ReadonlySet<string> = new Set([
+  "berry",
+  "raw_meat",
+  "raw_fish",
+  "cooked_meat",
+  "cooked_fish",
+]);
+
+interface LifeStructureInfo {
+  eid: EntityId;
+  kind: "campfire" | "shelter";
+  x: number;
+  y: number;
+  lit: boolean;
+  capacity: number;
+}
+
+interface LifeStructureCluster {
+  structures: LifeStructureInfo[];
+  x: number;
+  y: number;
+  minEid: EntityId;
+}
+
+/**
+ * Persisted-compatible metrics snapshot derived only from LifeSettlement
+ * fields. It intentionally does not include live member needs; runtime restore
+ * recomputes real needs/tools/food from restored LifeAgent/Inventory components
+ * (computeRestoredSettlementMetrics) instead of gating on these placeholders.
+ */
+export function lifeSettlementMetricsFromSaved(settlement: LifeSettlement): LifeSettlementMetrics {
+  const members = Math.max(0, settlement.members);
+  return {
+    members,
+    campfires: settlement.campfires,
+    litCampfires: settlement.litCampfires,
+    shelters: settlement.shelters,
+    shelterCapacity: settlement.shelterCapacity,
+    tools: settlement.tools,
+    foodUnits: settlement.foodUnits,
+    foodDays:
+      Math.round(
+        (settlement.foodUnits /
+          Math.max(1, members * LIFE_SETTLEMENT_FOOD_UNITS_PER_MEMBER_DAY)) *
+          100,
+      ) / 100,
+    avgHunger: 100,
+    avgThirst: 100,
+    avgWarmth: 100,
+    avgHealth: 100,
+    criticalNeeds: 0,
+    structures: settlement.campfires + settlement.shelters,
+  };
+}
+
+function collectLifeStructures(world: World): LifeStructureInfo[] {
+  const out: LifeStructureInfo[] = [];
+  const eids: EntityId[] = [];
+  for (const eid of world.findByKind("campfire")) eids.push(eid);
+  for (const eid of world.findByKind("shelter")) eids.push(eid);
+  eids.sort((a, b) => a - b);
+  for (const eid of eids) {
+    const transform = world.getTransform(eid);
+    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    const kind = world.getKind(eid);
+    if (kind === "campfire") {
+      const fire = world.getComponent(eid, Campfire);
+      out.push({
+        eid,
+        kind: "campfire",
+        x: transform.x,
+        y: transform.y,
+        lit: fire?.lit === true,
+        capacity: 0,
+      });
+    } else if (kind === "shelter") {
+      const shelter = world.getComponent(eid, LifeShelter);
+      out.push({
+        eid,
+        kind: "shelter",
+        x: transform.x,
+        y: transform.y,
+        lit: false,
+        capacity: shelter?.capacity ?? LIFE_SHELTER_CAPACITY,
+      });
+    }
+  }
+  return out;
+}
+
+function clusterLifeStructures(
+  structures: readonly LifeStructureInfo[],
+): LifeStructureCluster[] {
+  const n = structures.length;
+  if (n === 0) return [];
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (index: number): number => {
+    let cursor = index;
+    while (parent[cursor] !== cursor) cursor = parent[cursor]!;
+    let node = index;
+    while (parent[node] !== node) {
+      const next = parent[node]!;
+      parent[node] = cursor;
+      node = next;
+    }
+    return cursor;
+  };
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra === rb) return;
+    if (ra < rb) parent[rb] = ra;
+    else parent[ra] = rb;
+  };
+  const linkSq = LIFE_SETTLEMENT_LINK_RADIUS * LIFE_SETTLEMENT_LINK_RADIUS;
+  for (let i = 0; i < n; i += 1) {
+    const a = structures[i]!;
+    for (let j = i + 1; j < n; j += 1) {
+      const b = structures[j]!;
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      if (dx * dx + dy * dy <= linkSq) union(i, j);
+    }
+  }
+  const mergeSq = LIFE_SETTLEMENT_MERGE_RADIUS * LIFE_SETTLEMENT_MERGE_RADIUS;
+  for (;;) {
+    const groups = new Map<number, number[]>();
+    for (let i = 0; i < n; i += 1) {
+      const root = find(i);
+      let group = groups.get(root);
+      if (!group) {
+        group = [];
+        groups.set(root, group);
+      }
+      group.push(i);
+    }
+    const ordered = [...groups.entries()].sort((a, b) => a[0] - b[0]);
+    const centroids = ordered.map(([root, indices]) => {
+      let sx = 0;
+      let sy = 0;
+      for (const idx of indices) {
+        sx += structures[idx]!.x;
+        sy += structures[idx]!.y;
+      }
+      return { root, indices, x: sx / indices.length, y: sy / indices.length };
+    });
+    let merged = false;
+    outer: for (let i = 0; i < centroids.length; i += 1) {
+      for (let j = i + 1; j < centroids.length; j += 1) {
+        const dx = centroids[i]!.x - centroids[j]!.x;
+        const dy = centroids[i]!.y - centroids[j]!.y;
+        if (dx * dx + dy * dy <= mergeSq) {
+          union(centroids[i]!.indices[0]!, centroids[j]!.indices[0]!);
+          merged = true;
+          break outer;
+        }
+      }
+    }
+    if (!merged) break;
+  }
+  const finalGroups = new Map<number, LifeStructureInfo[]>();
+  for (let i = 0; i < n; i += 1) {
+    const root = find(i);
+    let group = finalGroups.get(root);
+    if (!group) {
+      group = [];
+      finalGroups.set(root, group);
+    }
+    group.push(structures[i]!);
+  }
+  const clusters: LifeStructureCluster[] = [];
+  for (const group of finalGroups.values()) {
+    group.sort((a, b) => a.eid - b.eid);
+    let sx = 0;
+    let sy = 0;
+    for (const structure of group) {
+      sx += structure.x;
+      sy += structure.y;
+    }
+    clusters.push({
+      structures: group,
+      x: round2(sx / group.length),
+      y: round2(sy / group.length),
+      minEid: group[0]!.eid,
+    });
+  }
+  clusters.sort((a, b) => a.minEid - b.minEid);
+  return clusters;
+}
+
+function settlementNumericId(id: string): number {
+  const match = /^settlement-(\d+)$/.exec(id);
+  if (!match) return Number.MAX_SAFE_INTEGER;
+  const parsed = Number(match[1]);
+  return Number.isSafeInteger(parsed) ? parsed : Number.MAX_SAFE_INTEGER;
+}
+
+function compareSettlementIds(a: string, b: string): number {
+  const na = settlementNumericId(a);
+  const nb = settlementNumericId(b);
+  if (na !== nb) return na - nb;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+type LifeSettlementMemberMetrics = Pick<
+  LifeSettlementMetrics,
+  | "members"
+  | "tools"
+  | "foodUnits"
+  | "foodDays"
+  | "avgHunger"
+  | "avgThirst"
+  | "avgWarmth"
+  | "avgHealth"
+  | "criticalNeeds"
+>;
+
+function computeLifeSettlementMemberMetrics(
+  world: World,
+  members: readonly EntityId[],
+): LifeSettlementMemberMetrics {
+  let tools = 0;
+  let foodUnits = 0;
+  let sumHunger = 0;
+  let sumThirst = 0;
+  let sumWarmth = 0;
+  let sumHealth = 0;
+  let criticalNeeds = 0;
+  let counted = 0;
+  for (const eid of members) {
+    const agent = world.getComponent(eid, LifeAgent);
+    if (!agent) continue;
+    counted += 1;
+    sumHunger += agent.hunger;
+    sumThirst += agent.thirst;
+    sumWarmth += agent.warmth;
+    sumHealth += agent.health;
+    if (
+      agent.hunger < 20 ||
+      agent.thirst < 20 ||
+      agent.warmth < 20 ||
+      agent.health < 35
+    ) {
+      criticalNeeds += 1;
+    }
+    const inv = world.getComponent(eid, Inventory);
+    if (!inv) continue;
+    for (const slot of inv.slots) {
+      if (!slot || slot.count <= 0) continue;
+      if (LIFE_TOOL_ITEM_IDS.has(slot.itemId)) tools += slot.count;
+      else if (LIFE_FOOD_ITEM_IDS.has(slot.itemId)) foodUnits += slot.count;
+    }
+  }
+  const membersCount = counted;
+  const avg = (sum: number): number =>
+    membersCount > 0 ? Math.round((sum / membersCount) * 10) / 10 : 0;
+  return {
+    members: membersCount,
+    tools,
+    foodUnits,
+    foodDays:
+      Math.round(
+        (foodUnits /
+          Math.max(1, membersCount * LIFE_SETTLEMENT_FOOD_UNITS_PER_MEMBER_DAY)) *
+          100,
+      ) / 100,
+    avgHunger: avg(sumHunger),
+    avgThirst: avg(sumThirst),
+    avgWarmth: avg(sumWarmth),
+    avgHealth: avg(sumHealth),
+    criticalNeeds,
+  };
+}
+
+function computeLifeSettlementMetrics(
+  world: World,
+  members: readonly EntityId[],
+  structures: readonly LifeStructureInfo[],
+): LifeSettlementMetrics {
+  let campfires = 0;
+  let litCampfires = 0;
+  let shelters = 0;
+  let shelterCapacity = 0;
+  for (const structure of structures) {
+    if (structure.kind === "campfire") {
+      campfires += 1;
+      if (structure.lit) litCampfires += 1;
+    } else {
+      shelters += 1;
+      shelterCapacity += structure.capacity;
+    }
+  }
+  return {
+    ...computeLifeSettlementMemberMetrics(world, members),
+    campfires,
+    litCampfires,
+    shelters,
+    shelterCapacity,
+    structures: campfires + shelters,
+  };
+}
+
+interface LifeSettlementCandidate {
+  tempId: string;
+  x: number;
+  y: number;
+  structures: LifeStructureInfo[];
+  kept: LifeSettlement | null;
+  mergedOld: LifeSettlement[];
+  isNew: boolean;
+  isRegressing: boolean;
+  members: EntityId[];
+  metrics?: LifeSettlementMetrics;
+  finalId?: string;
+  finalStage?: LifeStage;
+}
+
+/**
+ * Deterministic settlement aggregation:
+ *  - clusters campfires/shelters into connected components (LINK/MERGE), and
+ *    retains prior settlements whose structures all vanished as zero-structure
+ *    regressing candidates until hysteresis lowers them to survival;
+ *  - matches old settlements to clusters by previous structure-id overlap
+ *    (runtime), falling back to center proximity: when an old settlement splits
+ *    across clusters one keeps its id and the other becomes a new settlement;
+ *    when clusters merge the min id survives and absorbs the rest;
+ *  - assigns every islander to the nearest settlement within JOIN_RADIUS, or
+ *    keeps existing membership only within bounded STAY_RADIUS when its
+ *    settlement is still the nearest one; otherwise unaffiliated survival;
+ *  - evaluates stages with hysteresis, dissolves only after survival with no
+ *    structures and emits settlement/stage events (merged includes absorbedId).
+ */
+function updateLifeSettlements(ctx: GameContext, runtime: LifeRuntime): void {
+  const world = ctx.world;
+  const tick = ctx.tick;
+  const worldEid = runtime.worldEid;
+  const persisted = world.getComponent(worldEid, LifeSettlements) ?? {
+    settlements: [],
+    nextId: 1,
+  };
+  const oldSettlements = persisted.settlements
+    .slice()
+    .sort((a, b) => compareSettlementIds(a.id, b.id));
+  const structures = collectLifeStructures(world);
+  const clusters = clusterLifeStructures(structures);
+  const nextId = { value: Math.max(1, persisted.nextId) };
+
+  const clusterOldMatches: LifeSettlement[][] = clusters.map(() => []);
+  const clusterEidSets = clusters.map(
+    (cluster) => new Set<EntityId>(cluster.structures.map((structure) => structure.eid)),
+  );
+  const matchedOldIds = new Set<string>();
+  // Pass 1: structure-id overlap wins; an old settlement's split structures
+  // claim exactly one cluster (its best overlap), the other becomes new.
+  for (const old of oldSettlements) {
+    const oldEids = runtime.settlementStructureEids.get(old.id);
+    if (oldEids === undefined || oldEids.size === 0) continue;
+    let bestCluster = -1;
+    let bestOverlap = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < clusters.length; i += 1) {
+      const cluster = clusters[i]!;
+      const clusterEids = clusterEidSets[i]!;
+      let overlap = 0;
+      for (const eid of oldEids) {
+        if (clusterEids.has(eid)) overlap += 1;
+      }
+      if (overlap <= 0) continue;
+      const dist = Math.hypot(cluster.x - old.x, cluster.y - old.y);
+      if (
+        overlap > bestOverlap ||
+        (overlap === bestOverlap &&
+          (dist < bestDist || (dist === bestDist && (bestCluster < 0 || i < bestCluster))))
+      ) {
+        bestOverlap = overlap;
+        bestDist = dist;
+        bestCluster = i;
+      }
+    }
+    if (bestCluster >= 0) {
+      clusterOldMatches[bestCluster]!.push(old);
+      matchedOldIds.add(old.id);
+    }
+  }
+  // Pass 2: restored worlds lack runtime structure ids; fall back to matching
+  // unmatched old centers to a nearby cluster within MATCH_RADIUS.
+  for (const old of oldSettlements) {
+    if (matchedOldIds.has(old.id)) continue;
+    // A structure-less settlement must never claim a live structure cluster
+    // through the center fallback; it remains a regressing candidate below.
+    if (old.campfires + old.shelters <= 0) continue;
+    let bestCluster = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < clusters.length; i += 1) {
+      const cluster = clusters[i]!;
+      const dist = Math.hypot(cluster.x - old.x, cluster.y - old.y);
+      if (dist > LIFE_SETTLEMENT_MATCH_RADIUS) continue;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestCluster = i;
+      }
+    }
+    if (bestCluster >= 0) {
+      clusterOldMatches[bestCluster]!.push(old);
+      matchedOldIds.add(old.id);
+    }
+  }
+
+  const candidates: LifeSettlementCandidate[] = clusters.map((cluster, index) => {
+    const matches = clusterOldMatches[index]!.slice().sort((a, b) =>
+      compareSettlementIds(a.id, b.id),
+    );
+    const kept = matches[0] ?? null;
+    const mergedOld = matches.slice(1);
+    return {
+      tempId: kept !== null ? kept.id : `__new_${index}`,
+      x: cluster.x,
+      y: cluster.y,
+      structures: cluster.structures,
+      kept,
+      mergedOld,
+      isNew: kept === null,
+      isRegressing: false,
+      members: [],
+    };
+  });
+  // Prior settlements that lost every structure stay as regressing candidates
+  // (not mapped across the map) so regression hysteresis and dissolve events
+  // happen instead of immediate deletion.
+  for (const old of oldSettlements) {
+    if (matchedOldIds.has(old.id)) continue;
+    candidates.push({
+      tempId: old.id,
+      x: old.x,
+      y: old.y,
+      structures: [],
+      kept: old,
+      mergedOld: [],
+      isNew: false,
+      isRegressing: true,
+      members: [],
+    });
+  }
+
+  const oldIdToCandidate = new Map<string, LifeSettlementCandidate>();
+  for (const candidate of candidates) {
+    if (candidate.kept !== null) oldIdToCandidate.set(candidate.kept.id, candidate);
+    for (const old of candidate.mergedOld) oldIdToCandidate.set(old.id, candidate);
+  }
+
+  const assignments = new Map<EntityId, LifeSettlementCandidate>();
+  for (const state of runtime.npcs) {
+    if (state.dead || !world.hasEntity(state.eid)) continue;
+    const agent = world.getComponent(state.eid, LifeAgent);
+    if (!agent) continue;
+    const transform = world.getTransform(state.eid);
+    if (!transform || transform.space !== DEFAULT_SPACE) continue;
+    const existing =
+      typeof agent.settlementId === "string"
+        ? (oldIdToCandidate.get(agent.settlementId) ?? null)
+        : null;
+    let nearest: LifeSettlementCandidate | null = null;
+    let nearestIndex = -1;
+    let nearestDist = Infinity;
+    let existingDist = Infinity;
+    const distances = new Array<number>(candidates.length);
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i]!;
+      const dist = Math.hypot(transform.x - candidate.x, transform.y - candidate.y);
+      distances[i] = dist;
+      if (candidate === existing) existingDist = dist;
+      const closer = dist < nearestDist - 1e-9;
+      const tie = Math.abs(dist - nearestDist) <= 1e-9;
+      if (
+        closer ||
+        (tie &&
+          (candidate === existing ||
+            (nearest !== existing &&
+              (nearest === null || i < nearestIndex))))
+      ) {
+        nearest = candidate;
+        nearestIndex = i;
+        nearestDist = dist;
+      }
+    }
+    let assigned: LifeSettlementCandidate | null = null;
+    if (nearest !== null && nearestDist <= LIFE_SETTLEMENT_JOIN_RADIUS + 1e-9) {
+      assigned = nearest;
+    } else if (existing !== null && existingDist <= LIFE_SETTLEMENT_STAY_RADIUS + 1e-9) {
+      let otherCloser = false;
+      for (let i = 0; i < candidates.length; i += 1) {
+        if (candidates[i] === existing) continue;
+        if (distances[i]! < existingDist - 1e-9) {
+          otherCloser = true;
+          break;
+        }
+      }
+      if (!otherCloser) assigned = existing;
+    }
+    if (assigned !== null) {
+      assigned.members.push(state.eid);
+      assignments.set(state.eid, assigned);
+    }
+  }
+
+  const settlements: LifeSettlement[] = [];
+  const finalSettlementById = new Map<string, LifeSettlement>();
+  const metricsUpdates = new Map<string, LifeSettlementMetrics>();
+  const persistedCandidates: LifeSettlementCandidate[] = [];
+  for (const candidate of candidates) {
+    const metrics = computeLifeSettlementMetrics(world, candidate.members, candidate.structures);
+    candidate.metrics = metrics;
+    if (candidate.isNew) {
+      const id = `settlement-${nextId.value}`;
+      nextId.value += 1;
+      candidate.finalId = id;
+      const evaluation = evaluateLifeSettlementStage({
+        currentStage: "survival",
+        metrics,
+        stableTicks: 0,
+        regressTicks: 0,
+        stepTicks: LIFE_SETTLEMENT_STEP_TICKS,
+      });
+      const settlement: LifeSettlement = {
+        id,
+        x: candidate.x,
+        y: candidate.y,
+        stage: evaluation.stage,
+        members: metrics.members,
+        campfires: metrics.campfires,
+        litCampfires: metrics.litCampfires,
+        shelters: metrics.shelters,
+        shelterCapacity: metrics.shelterCapacity,
+        tools: metrics.tools,
+        foodUnits: metrics.foodUnits,
+        stableTicks: evaluation.stableTicks,
+        foundedTick: tick,
+        stageSinceTick: tick,
+      };
+      candidate.finalStage = settlement.stage;
+      settlements.push(settlement);
+      finalSettlementById.set(id, settlement);
+      metricsUpdates.set(id, metrics);
+      persistedCandidates.push(candidate);
+      runtime.settlementRegressTicks.set(id, evaluation.regressTicks);
+      runtime.stats.settlementFounded += 1;
+      emitLifeEvent(ctx, {
+        kind: "settlement",
+        phase: "founded",
+        settlementId: id,
+        x: settlement.x,
+        y: settlement.y,
+        members: settlement.members,
+        stage: settlement.stage,
+        text: `${settlement.members}名岛民聚集起来，建立了${LIFE_STAGE_LABELS[settlement.stage]}聚落`,
+      });
+    } else {
+      const kept = candidate.kept!;
+      const id = kept.id;
+      const previousStage = kept.stage;
+      const previousRegress = runtime.settlementRegressTicks.get(kept.id) ?? 0;
+      const evaluation = evaluateLifeSettlementStage({
+        currentStage: previousStage,
+        metrics,
+        stableTicks: kept.stableTicks,
+        regressTicks: previousRegress,
+        stepTicks: LIFE_SETTLEMENT_STEP_TICKS,
+      });
+      const stageChanged = evaluation.stage !== previousStage;
+      const settlement: LifeSettlement = {
+        id,
+        x: candidate.x,
+        y: candidate.y,
+        stage: evaluation.stage,
+        members: metrics.members,
+        campfires: metrics.campfires,
+        litCampfires: metrics.litCampfires,
+        shelters: metrics.shelters,
+        shelterCapacity: metrics.shelterCapacity,
+        tools: metrics.tools,
+        foodUnits: metrics.foodUnits,
+        stableTicks: evaluation.stableTicks,
+        foundedTick: kept.foundedTick,
+        stageSinceTick: stageChanged ? tick : kept.stageSinceTick,
+      };
+      if (evaluation.advanced || evaluation.regressed) {
+        if (evaluation.advanced) runtime.stats.stageAdvanced += 1;
+        else runtime.stats.stageRegressed += 1;
+        emitLifeEvent(ctx, {
+          kind: "stage",
+          phase: evaluation.advanced ? "advanced" : "regressed",
+          settlementId: id,
+          fromStage: previousStage,
+          toStage: evaluation.stage,
+          members: metrics.members,
+          x: settlement.x,
+          y: settlement.y,
+          text:
+            evaluation.advanced
+              ? `聚落晋升为${LIFE_STAGE_LABELS[evaluation.stage]}（${metrics.members}人）`
+              : `聚落退回${LIFE_STAGE_LABELS[evaluation.stage]}（${metrics.members}人）`,
+        });
+      }
+      if (candidate.structures.length === 0 && evaluation.stage === "survival") {
+        // Regression hysteresis has reached survival and no structures remain:
+        // dissolve now and unassign members on the final membership pass.
+        runtime.settlementRegressTicks.delete(id);
+        runtime.stats.settlementDissolved += 1;
+        emitLifeEvent(ctx, {
+          kind: "settlement",
+          phase: "dissolved",
+          settlementId: id,
+          x: settlement.x,
+          y: settlement.y,
+          members: metrics.members,
+          text: `聚落${id}解散，${metrics.members}名岛民重新独自求生`,
+        });
+        continue;
+      }
+      candidate.finalId = id;
+      candidate.finalStage = settlement.stage;
+      settlements.push(settlement);
+      finalSettlementById.set(id, settlement);
+      metricsUpdates.set(id, metrics);
+      persistedCandidates.push(candidate);
+      if (evaluation.regressTicks > 0) runtime.settlementRegressTicks.set(id, evaluation.regressTicks);
+      else runtime.settlementRegressTicks.delete(id);
+      for (const absorbed of candidate.mergedOld) {
+        runtime.settlementRegressTicks.delete(absorbed.id);
+        runtime.stats.settlementMerged += 1;
+        emitLifeEvent(ctx, {
+          kind: "settlement",
+          phase: "merged",
+          settlementId: id,
+          absorbedId: absorbed.id,
+          x: settlement.x,
+          y: settlement.y,
+          members: settlement.members,
+          stage: settlement.stage,
+          text: `聚落${absorbed.id}并入${id}，${settlement.members}人聚居一处`,
+        });
+      }
+    }
+  }
+
+  settlements.sort((a, b) => compareSettlementIds(a.id, b.id));
+  runtime.settlementStructureEids.clear();
+  for (const candidate of persistedCandidates) {
+    runtime.settlementStructureEids.set(
+      candidate.finalId!,
+      new Set(candidate.structures.map((structure) => structure.eid)),
+    );
+  }
+
+  // Resolve final membership on every living islander (dissolved candidates
+  // have no finalId and therefore become unaffiliated survival).
+  for (const state of runtime.npcs) {
+    if (state.dead || !world.hasEntity(state.eid)) continue;
+    const agent = world.getComponent(state.eid, LifeAgent);
+    if (!agent) continue;
+    const candidate = assignments.get(state.eid);
+    const finalId =
+      candidate !== undefined &&
+      candidate.finalId !== undefined &&
+      finalSettlementById.has(candidate.finalId)
+        ? candidate.finalId
+        : null;
+    const settlement = finalId !== null ? finalSettlementById.get(finalId) : undefined;
+    const finalStage: LifeStage = settlement?.stage ?? "survival";
+    if (agent.settlementId !== finalId || agent.stage !== finalStage) {
+      world.setComponent(state.eid, LifeAgent, {
+        ...agent,
+        settlementId: finalId,
+        stage: finalStage,
+      });
+    }
+  }
+
+  runtime.settlementMetrics.clear();
+  for (const [id, metrics] of metricsUpdates) runtime.settlementMetrics.set(id, metrics);
+  for (const id of [...runtime.settlementRegressTicks.keys()]) {
+    if (!finalSettlementById.has(id)) runtime.settlementRegressTicks.delete(id);
+  }
+  world.setComponent(worldEid, LifeSettlements, {
+    settlements,
+    nextId: nextId.value,
+  });
+}
+
+export const lifeSettlementSystem: System = (ctx: GameContext): void => {
+  if (ctx.tick % LIFE_SETTLEMENT_STEP_TICKS !== 0) return;
+  const runtime = getLifeRuntime(ctx.world);
+  updateLifeSettlements(ctx, runtime);
+  persistLifeStats(ctx.world, runtime);
+};
+
+function getPersistedSettlement(
+  world: World,
+  runtime: LifeRuntime,
+  settlementId: string | null | undefined,
+): LifeSettlement | undefined {
+  if (typeof settlementId !== "string") return undefined;
+  const component = world.getComponent(runtime.worldEid, LifeSettlements);
+  if (!component) return undefined;
+  return component.settlements.find((settlement) => settlement.id === settlementId);
+}
+
+function settlementStageOf(agent: LifeAgentComponent): LifeStage {
+  if (agent.stage !== undefined && LIFE_STAGE_ORDER.includes(agent.stage)) return agent.stage;
+  return "survival";
+}
+
+function settlementForAgent(
+  world: World,
+  runtime: LifeRuntime,
+  agent: LifeAgentComponent,
+): { settlement: LifeSettlement | undefined; metrics: LifeSettlementMetrics | undefined } {
+  if (typeof agent.settlementId !== "string") {
+    return { settlement: undefined, metrics: undefined };
+  }
+  return {
+    settlement: getPersistedSettlement(world, runtime, agent.settlementId),
+    metrics: runtime.settlementMetrics.get(agent.settlementId),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Social helpers: bonds, dialogue, food sharing
 // ---------------------------------------------------------------------------
 
@@ -2995,6 +4262,42 @@ function nearestLitFire(
     if (dist < bestDist || (dist === bestDist && (best === null || eid < best.eid))) {
       bestDist = dist;
       best = { eid, x: transform.x, y: transform.y, fuelTicks: fire.fuelTicks };
+    }
+  }
+  return best;
+}
+
+/** Nearest campfire belonging to a settlement's tracked structure cluster. */
+function nearestSettlementFire(
+  world: World,
+  runtime: LifeRuntime,
+  settlementId: string,
+  x: number,
+  y: number,
+  maxDistance: number = Infinity,
+  requireLit = false,
+): { eid: EntityId; x: number; y: number; lit: boolean; fuelTicks: number } | null {
+  const eids = runtime.settlementStructureEids.get(settlementId);
+  if (eids === undefined || eids.size === 0) return null;
+  let best: { eid: EntityId; x: number; y: number; lit: boolean; fuelTicks: number } | null = null;
+  let bestDist = Infinity;
+  for (const eid of eids) {
+    if (!world.hasEntity(eid) || world.getKind(eid) !== "campfire") continue;
+    const fire = world.getComponent(eid, Campfire);
+    const transform = world.getTransform(eid);
+    if (!fire || !transform || transform.space !== DEFAULT_SPACE) continue;
+    if (requireLit && fire.lit !== true) continue;
+    const dist = Math.hypot(transform.x - x, transform.y - y);
+    if (dist > maxDistance) continue;
+    if (dist < bestDist || (dist === bestDist && (best === null || eid < best.eid))) {
+      bestDist = dist;
+      best = {
+        eid,
+        x: transform.x,
+        y: transform.y,
+        lit: fire.lit === true,
+        fuelTicks: fire.fuelTicks,
+      };
     }
   }
   return best;
@@ -3151,31 +4454,103 @@ function findTalkPartner(
   return best;
 }
 
+function hasNearbySiteReservation(
+  runtime: LifeRuntime,
+  holderEid: EntityId,
+  x: number,
+  y: number,
+  radius: number,
+): boolean {
+  const radiusSq = radius * radius;
+  for (const [key, holder] of runtime.siteReservations) {
+    if (holder === holderEid) continue;
+    const comma = key.indexOf(",");
+    if (comma < 0) continue;
+    const tx = Number(key.slice(0, comma));
+    const ty = Number(key.slice(comma + 1));
+    if (!Number.isFinite(tx) || !Number.isFinite(ty)) continue;
+    const dx = tx + 0.5 - x;
+    const dy = ty + 0.5 - y;
+    if (dx * dx + dy * dy < radiusSq) return true;
+  }
+  return false;
+}
+
+function isBuildSiteBlocked(world: World, x: number, y: number): boolean {
+  for (const eid of world.queryRadius(DEFAULT_SPACE, x, y, 1.5)) {
+    const kind = world.getKind(eid);
+    if (
+      kind === "villager" ||
+      kind === "player" ||
+      kind === "trader" ||
+      kind === "rabbit" ||
+      kind === "boar" ||
+      kind === "wolf"
+    ) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 function chooseBuildSite(
   world: World,
   runtime: LifeRuntime,
   holderEid: EntityId,
   x: number,
   y: number,
+  settlementCenter: Vec2 | null = null,
 ): { x: number; y: number; key: string } | null {
   const map = runtime.map;
   const candidates: Array<{ x: number; y: number; d2: number }> = [];
-  const baseTx = Math.floor(x);
-  const baseTy = Math.floor(y);
-  for (let dy = -6; dy <= 6; dy += 1) {
-    for (let dx = -6; dx <= 6; dx += 1) {
-      const tx = baseTx + dx;
-      const ty = baseTy + dy;
-      if (tx < 1 || ty < 1 || tx >= map.width - 1 || ty >= map.height - 1) continue;
-      const tile = tileAt(map, tx, ty);
-      if (tile === TILE_WATER) continue;
-      if (isTideFloodableTile(tx, ty, tile)) continue;
-      const cx = tx + 0.5;
-      const cy = ty + 0.5;
-      if (!isPositionSafeFromTide(map, cx, cy, PLAYER_RADIUS)) continue;
-      const d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
-      if (d2 < 0.36) continue;
-      candidates.push({ x: cx, y: cy, d2 });
+  if (settlementCenter !== null) {
+    // Settlement members build in a deterministic free ring around the
+    // settlement center, staying compact enough to remain in one cluster.
+    const baseTx = Math.floor(settlementCenter.x);
+    const baseTy = Math.floor(settlementCenter.y);
+    const minRadius = Math.max(
+      LIFE_SETTLEMENT_BUILD_RING_MIN,
+      LIFE_SETTLEMENT_CENTER_CLEAR_RADIUS,
+    );
+    const minSq = minRadius * minRadius;
+    const maxSq = LIFE_SETTLEMENT_BUILD_RING_MAX * LIFE_SETTLEMENT_BUILD_RING_MAX;
+    for (let dy = -6; dy <= 6; dy += 1) {
+      for (let dx = -6; dx <= 6; dx += 1) {
+        const tx = baseTx + dx;
+        const ty = baseTy + dy;
+        if (tx < 1 || ty < 1 || tx >= map.width - 1 || ty >= map.height - 1) continue;
+        const tile = tileAt(map, tx, ty);
+        if (tile === TILE_WATER) continue;
+        if (isTideFloodableTile(tx, ty, tile)) continue;
+        const cx = tx + 0.5;
+        const cy = ty + 0.5;
+        if (!isPositionSafeFromTide(map, cx, cy, PLAYER_RADIUS)) continue;
+        const dxc = cx - settlementCenter.x;
+        const dyc = cy - settlementCenter.y;
+        const d2 = dxc * dxc + dyc * dyc;
+        if (d2 < minSq || d2 > maxSq) continue;
+        candidates.push({ x: cx, y: cy, d2 });
+      }
+    }
+  } else {
+    const baseTx = Math.floor(x);
+    const baseTy = Math.floor(y);
+    for (let dy = -6; dy <= 6; dy += 1) {
+      for (let dx = -6; dx <= 6; dx += 1) {
+        const tx = baseTx + dx;
+        const ty = baseTy + dy;
+        if (tx < 1 || ty < 1 || tx >= map.width - 1 || ty >= map.height - 1) continue;
+        const tile = tileAt(map, tx, ty);
+        if (tile === TILE_WATER) continue;
+        if (isTideFloodableTile(tx, ty, tile)) continue;
+        const cx = tx + 0.5;
+        const cy = ty + 0.5;
+        if (!isPositionSafeFromTide(map, cx, cy, PLAYER_RADIUS)) continue;
+        const d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+        if (d2 < 0.36) continue;
+        candidates.push({ x: cx, y: cy, d2 });
+      }
     }
   }
   candidates.sort((a, b) => a.d2 - b.d2 || a.y - b.y || a.x - b.x);
@@ -3183,7 +4558,8 @@ function chooseBuildSite(
     const key = `${Math.floor(candidate.x)},${Math.floor(candidate.y)}`;
     const reserved = runtime.siteReservations.get(key);
     if (reserved !== undefined && reserved !== holderEid) continue;
-    if (world.queryRadius(DEFAULT_SPACE, candidate.x, candidate.y, 1.5).length > 0) continue;
+    if (hasNearbySiteReservation(runtime, holderEid, candidate.x, candidate.y, 2)) continue;
+    if (isBuildSiteBlocked(world, candidate.x, candidate.y)) continue;
     runtime.siteReservations.set(key, holderEid);
     return { x: candidate.x, y: candidate.y, key };
   }
@@ -3356,15 +4732,25 @@ function attemptFoodShare(
   const bond = getBondEntry(ctx.world, giverEid, receiverState.id);
   const familiarity = bond?.familiarity ?? 0;
   const trust = bond?.trust ?? 0;
+  const giverStage = settlementStageOf(giverAgent);
+  const communal = giverStage !== "survival";
+  const sameSettlement =
+    communal &&
+    giverAgent.settlementId !== null &&
+    giverAgent.settlementId === receiverAgent.settlementId;
   const allowed =
     receiverAgent.hunger < 42 ||
-    giverState.traits.altruism > 0.4 ||
+    giverState.traits.altruism > (communal ? 0.3 : 0.4) ||
     familiarity >= 2 ||
-    trust >= 5;
+    trust >= 5 ||
+    sameSettlement;
   if (!allowed) return null;
   if (receiverAgent.hunger >= giverAgent.hunger - 8 && giverAgent.hunger < 65) return null;
   const roll = hash32(ctx.tick, giverEid, receiverEid, SHARE_SALT) % 100;
-  if (roll >= 68 + giverState.traits.altruism * 30 + familiarity * 3) return null;
+  const stageShareBonus = communal ? 12 : 0;
+  if (roll >= 68 + giverState.traits.altruism * 30 + familiarity * 3 + stageShareBonus) {
+    return null;
+  }
   const priority = ["cooked_meat", "cooked_fish", "raw_meat", "raw_fish", "berry"] as const;
   let chosen: string | null = null;
   for (const itemId of priority) {
@@ -3408,6 +4794,29 @@ function attemptFoodShare(
   return { item: chosen, text };
 }
 
+/** Stage-aware dialogue templates: survival practical, village/town domestic. */
+export function lifeStageDialogueLines(stage: LifeStage): string[] {
+  if (stage === "survival") {
+    return [
+      "先找水和吃的，别在林子里待太久。",
+      "天黑前记得生火，狼就在附近。",
+      "这岛上人少，处处都得小心些。",
+    ];
+  }
+  if (stage === "camp") {
+    return [
+      "营地的火不能断，大家轮着添点柴。",
+      "棚子搭起来就安稳多了，再多搭几个。",
+      "打到的吃的分一分，谁也别饿着。",
+    ];
+  }
+  return [
+    "村里现在热闹了，晚上去火边坐坐。",
+    "邻里之间互相照应，日子越过越稳。",
+    "忙完了就去棚子边歇会儿，聊聊天。",
+  ];
+}
+
 function buildDialogueText(
   ctx: GameContext,
   runtime: LifeRuntime,
@@ -3425,6 +4834,7 @@ function buildDialogueText(
     return `谢谢你分我${label}，真是帮了大忙！`;
   }
   const lines: string[] = [];
+  lines.push(...lifeStageDialogueLines(settlementStageOf(agent)));
   if (env.phase === "night") {
     lines.push("天黑了，夜里凉，记得靠近火堆。");
     lines.push("晚上别走远，林子里有狼。");
@@ -3492,6 +4902,72 @@ function worldWolfCount(world: World): number {
   return count;
 }
 
+/**
+ * Pure recruitment eligibility check. Membership is intentionally NOT mutated
+ * here: the next settlement cadence performs the same bounded spatial
+ * assignment (nearest within JOIN_RADIUS, bounded STAY hysteresis) with
+ * consistent metrics/events. A member of another established settlement is
+ * never stolen; a survival-stage member needs the target clearly closer.
+ */
+export function lifeSettlementRecruitEligible(
+  world: World,
+  targetSettlementId: string,
+  listenerEid: EntityId,
+): boolean {
+  if (!world.hasEntity(listenerEid)) return false;
+  const listenerAgent = world.getComponent(listenerEid, LifeAgent);
+  if (!listenerAgent) return false;
+  if (listenerAgent.settlementId === targetSettlementId) return false;
+  if (
+    listenerAgent.settlementId !== null &&
+    settlementStageOf(listenerAgent) !== "survival"
+  ) {
+    return false;
+  }
+  const worldEid = getWorldEntity(world);
+  if (worldEid === undefined) return false;
+  const component = world.getComponent(worldEid, LifeSettlements);
+  const target = component?.settlements.find(
+    (settlement) => settlement.id === targetSettlementId,
+  );
+  if (!component || !target || target.members < 3) return false;
+  const listenerTransform = world.getTransform(listenerEid);
+  if (!listenerTransform || listenerTransform.space !== DEFAULT_SPACE) return false;
+  const targetDist = Math.hypot(
+    listenerTransform.x - target.x,
+    listenerTransform.y - target.y,
+  );
+  if (targetDist > LIFE_SETTLEMENT_JOIN_RADIUS) return false;
+  let currentDist: number | null = null;
+  for (const settlement of component.settlements) {
+    const dist = Math.hypot(
+      listenerTransform.x - settlement.x,
+      listenerTransform.y - settlement.y,
+    );
+    if (settlement.id === targetSettlementId) continue;
+    if (dist < targetDist - 1e-9) return false;
+    if (listenerAgent.settlementId === settlement.id) currentDist = dist;
+  }
+  if (currentDist !== null && targetDist + 2 > currentDist) return false;
+  return true;
+}
+
+function tryRecruitToSettlement(
+  world: World,
+  runtime: LifeRuntime,
+  recruiterAgent: LifeAgentComponent,
+  listenerEid: EntityId,
+  _listenerAgent: LifeAgentComponent,
+): boolean {
+  const recruiterStage = settlementStageOf(recruiterAgent);
+  if (recruiterStage === "survival" || recruiterAgent.settlementId === null) return false;
+  const settlement = getPersistedSettlement(world, runtime, recruiterAgent.settlementId);
+  if (!settlement || settlement.members < 3) return false;
+  // Eligibility only; the next cadence updates membership consistently with
+  // metrics and stage events instead of mutating a partial copy here.
+  return lifeSettlementRecruitEligible(world, settlement.id, listenerEid);
+}
+
 function resolveTalk(
   ctx: GameContext,
   runtime: LifeRuntime,
@@ -3543,8 +5019,19 @@ function resolveTalk(
     updateBond(world, self.eid, partner.id, 2, 2);
     updateBond(world, partner.eid, self.id, 2, 2);
   }
+  let recruitment: "self" | "partner" | null = null;
+  if (tryRecruitToSettlement(world, runtime, agent, partner.eid, partnerAgent)) {
+    recruitment = "self";
+  } else if (tryRecruitToSettlement(world, runtime, partnerAgent, self.eid, agent)) {
+    recruitment = "partner";
+  }
   const bond = getBondEntry(world, self.eid, partner.id);
-  const text = buildDialogueText(ctx, runtime, self, partner, agent, partnerAgent, env, share, bond);
+  const text =
+    recruitment === "self"
+      ? "我们营地就在附近，跟我们一起过来吧。"
+      : recruitment === "partner"
+        ? "好，我这就跟你们去营地看看。"
+        : buildDialogueText(ctx, runtime, self, partner, agent, partnerAgent, env, share, bond);
   const transform = world.getTransform(self.eid);
   ctx.emitAll("speech", {
     fromId: self.id,
@@ -3573,7 +5060,7 @@ function resolveTalk(
 // NPC utility goal selection + GOAP state projection
 // ---------------------------------------------------------------------------
 
-interface LifeEnv {
+export interface LifeEnv {
   phase: "day" | "night";
   weather: WeatherKind;
   season: SeasonName;
@@ -3588,8 +5075,171 @@ const GOAL_ORDER: Readonly<Record<string, number>> = {
   socialize: 4,
   shelter: 5,
   heal: 6,
-  idle: 7,
+  leisure: 7,
+  idle: 8,
 };
+
+export interface LifeUtilityContext {
+  agent: Pick<
+    LifeAgentComponent,
+    "hunger" | "thirst" | "energy" | "warmth" | "social" | "health" | "stage"
+  >;
+  traits: LifeTraits;
+  env: LifeEnv;
+  tick: number;
+  lastTalkTick: number;
+  hasFood: boolean;
+  hasCooked: boolean;
+  hasHerb: boolean;
+  shelterNear: boolean;
+  /** Settlement needs more shelter capacity for its members (camp+). */
+  shelterNeeded: boolean;
+  /** Current number of shelters in the settlement (used for coverage urgency). */
+  shelterCount: number;
+  /** Settlement needs another campfire for its stage (camp+). */
+  fireNeeded: boolean;
+  leisureReady: boolean;
+  settlementCriticalNeeds: number;
+}
+
+export interface LifeUtilityScore {
+  goal: LifeGoalId;
+  score: number;
+}
+
+/** Campfire coverage target that prepares the next stage's threshold. */
+export function lifeSettlementCampfireTarget(stage: LifeStage): number {
+  if (stage === "camp") return 1;
+  if (stage === "village" || stage === "town") return 2;
+  return 0;
+}
+
+/**
+ * Lit campfire coverage target: settled stages keep at least one fire lit so
+ * village/town readiness and regression checks reflect a real living hearth.
+ */
+export function lifeSettlementLitCampfireTarget(stage: LifeStage): number {
+  return stage === "survival" ? 0 : 1;
+}
+
+/**
+ * Pure stage-gated utility scoring. Survival prioritizes water/food/warmth/
+ * rest/heal with social only near critical or for immediate sharing; camp
+ * socializes moderately and builds for settlement coverage; village/town
+ * unlock full socializing and safe baseline leisure.
+ */
+export function computeLifeGoalScores(input: LifeUtilityContext): LifeUtilityScore[] {
+  const { agent, traits, env, tick, lastTalkTick } = input;
+  const stage = agent.stage;
+  const scores: LifeUtilityScore[] = [];
+  const baselineSafe =
+    agent.hunger >= 50 &&
+    agent.thirst >= 50 &&
+    agent.warmth >= 45 &&
+    agent.health >= 50;
+
+  if (agent.thirst < 85) {
+    let score = (100 - agent.thirst) * 1.5;
+    if (agent.thirst < 25) score += 80;
+    scores.push({ goal: "drink", score });
+  }
+  if (agent.hunger < 80) {
+    let score = (100 - agent.hunger) * 1.25;
+    if (agent.hunger < 30) score += 65;
+    if (input.hasFood) score += 10;
+    if (input.hasCooked) score += 6;
+    scores.push({ goal: "eat", score });
+  }
+  let warmScore = 0;
+  if ((env.coldRisk && agent.warmth < 80) || agent.warmth < 45) {
+    warmScore = (100 - agent.warmth) * 1.15;
+    if (env.coldRisk) warmScore += 22;
+    scores.push({ goal: "warm", score: warmScore });
+  }
+  if (input.fireNeeded && stage !== "survival") {
+    // Coverage maintenance (new hearth / relight or refuel an existing fire)
+    // is a persistent community duty, not only a cold-night reaction.
+    const coverageScore = 26 + traits.diligence * 14 + (100 - agent.warmth) * 0.1;
+    const existing = scores.find((entry) => entry.goal === "warm");
+    if (existing) existing.score = Math.max(existing.score, coverageScore);
+    else scores.push({ goal: "warm", score: coverageScore });
+  }
+  if (agent.energy < 68 || (env.phase === "night" && agent.energy < 88)) {
+    let score = (100 - agent.energy) * 1.0;
+    if (env.phase === "night") score += 14;
+    if (agent.energy < 25) score += 50;
+    scores.push({ goal: "rest", score });
+  }
+  if (stage === "survival") {
+    const criticalSocial = agent.social < 35;
+    const helpNeed =
+      input.hasFood &&
+      baselineSafe &&
+      agent.hunger >= 60 &&
+      agent.social < 45;
+    if (criticalSocial || helpNeed) {
+      let score = (100 - agent.social) * 0.8 + 4 + traits.sociability * 4;
+      if (criticalSocial) score += 20;
+      scores.push({ goal: "socialize", score });
+    }
+  } else if (stage === "camp") {
+    if (agent.social < 82) {
+      let score = ((100 - agent.social) * 0.95 + 6 + traits.sociability * 12) * 0.8;
+      if (agent.social < 30) score += 20;
+      scores.push({ goal: "socialize", score });
+    }
+  } else if (agent.social < 82) {
+    let score = (100 - agent.social) * 0.95 + 6 + traits.sociability * 12;
+    if (agent.social < 30) score += 24;
+    if (tick - lastTalkTick > 300) score += 6;
+    scores.push({ goal: "socialize", score });
+  }
+  if (stage === "survival") {
+    if (
+      !input.shelterNear &&
+      (agent.warmth < 55 ||
+        env.weather === "rain" ||
+        env.weather === "storm" ||
+        (env.coldRisk && agent.warmth < 70))
+    ) {
+      const score = 18 + traits.diligence * 10 + (100 - agent.warmth) * 0.25;
+      scores.push({ goal: "shelter", score });
+    }
+  } else if (input.shelterNeeded) {
+    const firstShelterUrgency = input.shelterCount === 0 ? 14 : 0;
+    const score =
+      26 + firstShelterUrgency + traits.diligence * 14 + (100 - agent.warmth) * 0.05;
+    scores.push({ goal: "shelter", score });
+  } else if (
+    !input.shelterNear &&
+    (agent.warmth < 45 || env.weather === "rain" || env.weather === "storm")
+  ) {
+    scores.push({ goal: "shelter", score: 14 + traits.diligence * 8 });
+  }
+  if (agent.health < 55) {
+    let score = (100 - agent.health) * 0.7 + 22;
+    if (input.hasHerb) score += 8;
+    scores.push({ goal: "heal", score });
+  }
+  if (
+    (stage === "village" || stage === "town") &&
+    input.leisureReady &&
+    input.settlementCriticalNeeds === 0 &&
+    agent.hunger >= 55 &&
+    agent.thirst >= 55 &&
+    agent.warmth >= 50 &&
+    agent.health >= 60 &&
+    agent.energy >= 30
+  ) {
+    scores.push({ goal: "leisure", score: 8 + traits.sociability * 7 });
+  }
+  scores.sort(
+    (a, b) =>
+      b.score - a.score ||
+      (GOAL_ORDER[a.goal] ?? 99) - (GOAL_ORDER[b.goal] ?? 99),
+  );
+  return scores;
+}
 
 function anyNodeWithRemaining(
   runtime: LifeRuntime,
@@ -3630,6 +5280,9 @@ function buildPlannerStateForNpc(
   runtime: LifeRuntime,
   state: LifeNpcRuntime,
   agent: LifeAgentComponent,
+  stage: LifeStage,
+  metrics: LifeSettlementMetrics | undefined,
+  goalId: LifeGoalId,
 ): LifeState {
   const world = ctx.world;
   const transform = world.getTransform(state.eid);
@@ -3641,11 +5294,57 @@ function buildPlannerStateForNpc(
   const hasRaw = count("raw_fish") + count("raw_meat") > 0;
   const hasCooked = count("cooked_fish") + count("cooked_meat") > 0;
   const hasFood = hasBerry || hasRaw || hasCooked;
-  const anyFire = nearestFire(world, x, y, ISLAND_LIFE_FIRE_SEARCH_RANGE);
-  const usableFire = nearestLitFire(world, x, y, ISLAND_LIFE_FIRE_SEARCH_RANGE);
+  const settlementId = typeof agent.settlementId === "string" ? agent.settlementId : null;
+  const ownFire =
+    settlementId !== null
+      ? nearestSettlementFire(
+          world,
+          runtime,
+          settlementId,
+          x,
+          y,
+          ISLAND_LIFE_FIRE_SEARCH_RANGE,
+          false,
+        )
+      : null;
+  const ownLitFire =
+    settlementId !== null
+      ? nearestSettlementFire(
+          world,
+          runtime,
+          settlementId,
+          x,
+          y,
+          ISLAND_LIFE_FIRE_SEARCH_RANGE,
+          true,
+        )
+      : null;
+  const anyFire = ownFire ?? nearestFire(world, x, y, ISLAND_LIFE_FIRE_SEARCH_RANGE);
+  const usableFire =
+    ownLitFire ?? nearestLitFire(world, x, y, ISLAND_LIFE_FIRE_SEARCH_RANGE);
   const fireLit =
     usableFire !== null && usableFire.fuelTicks > ISLAND_LIFE_FIRE_LOW_FUEL_TICKS;
-  const shelterBuilt = nearestShelter(world, x, y, 35) !== null;
+  const survivalStage = stage === "survival";
+  const shelterNeeded =
+    !survivalStage && metrics !== undefined && metrics.shelterCapacity < metrics.members;
+  const shelterBuilt = survivalStage
+    ? nearestShelter(world, x, y, 35) !== null
+    : !shelterNeeded;
+  const totalFireDeficit =
+    !survivalStage &&
+    metrics !== undefined &&
+    metrics.campfires < lifeSettlementCampfireTarget(stage);
+  const litFireDeficit =
+    !survivalStage &&
+    metrics !== undefined &&
+    metrics.litCampfires < lifeSettlementLitCampfireTarget(stage);
+  const forceNewFire = goalId === "warm" && totalFireDeficit;
+  const forceFireMaintenance = goalId === "warm" && !forceNewFire && litFireDeficit;
+  // Building a new fire uses fireNearby=false to force the build chain;
+  // maintaining a lit hearth keeps fireNearby=true + fireLit=false so the
+  // planner prefers refuel_fire (relight/low-fuel) over another empty fire.
+  const forceFire = forceNewFire || forceFireMaintenance;
+  const fireNearby = forceNewFire ? false : anyFire !== null;
   return initialLifePlannerState({
     wood: Math.min(5, count("wood")),
     stone: Math.min(3, count("stone")),
@@ -3662,15 +5361,17 @@ function buildPlannerStateForNpc(
     hasHerb: count("herb") > 0,
     hasRod: count("fishing_rod") > 0,
     hasSpear: count("spear") > 0,
-    fireNearby: anyFire !== null,
-    fireLit,
-    shelterBuilt,
+    fireNearby,
+    fireLit: forceFire ? false : fireLit,
+    shelterBuilt: forceFire ? false : shelterBuilt,
     hydrated: agent.thirst >= 85,
     fed: agent.hunger >= 80,
-    warm: agent.warmth >= 85,
+    warm: forceFire ? false : agent.warmth >= 85,
     rested: agent.energy >= 88,
     socialized: agent.social >= 82,
     healed: agent.health >= 70,
+    canLeisure: stage === "village" || stage === "town",
+    relaxed: false,
   });
 }
 
@@ -3724,11 +5425,6 @@ function setIdleGoal(state: LifeNpcRuntime): void {
   state.currentGoal = "idle";
 }
 
-interface UtilityScore {
-  goal: LifeGoalId;
-  score: number;
-}
-
 function thinkNpc(
   ctx: GameContext,
   runtime: LifeRuntime,
@@ -3755,61 +5451,34 @@ function thinkNpc(
   const hasFood = hasBerry || hasRaw || hasCooked;
   const hasHerb = countItem(inv, "herb") > 0;
   const shelterNear = nearestShelter(world, x, y, 35) !== null;
-  const scores: UtilityScore[] = [];
-
-  if (agent.thirst < 85) {
-    let score = (100 - agent.thirst) * 1.5;
-    if (agent.thirst < 25) score += 80;
-    scores.push({ goal: "drink", score });
-  }
-  if (agent.hunger < 80) {
-    let score = (100 - agent.hunger) * 1.25;
-    if (agent.hunger < 30) score += 65;
-    if (hasFood) score += 10;
-    if (hasCooked) score += 6;
-    scores.push({ goal: "eat", score });
-  }
-  if ((env.coldRisk && agent.warmth < 80) || agent.warmth < 45) {
-    let score = (100 - agent.warmth) * 1.15;
-    if (env.coldRisk) score += 22;
-    scores.push({ goal: "warm", score });
-  }
-  if (agent.energy < 68 || (env.phase === "night" && agent.energy < 88)) {
-    let score = (100 - agent.energy) * 1.0;
-    if (env.phase === "night") score += 14;
-    if (agent.energy < 25) score += 50;
-    scores.push({ goal: "rest", score });
-  }
-  if (agent.social < 82) {
-    let score = (100 - agent.social) * 0.95 + 6 + state.traits.sociability * 12;
-    if (agent.social < 30) score += 24;
-    if (tick - state.lastTalkTick > 300) score += 6;
-    scores.push({ goal: "socialize", score });
-  }
-  if (!shelterNear) {
-    let score = 0;
-    if (state.traits.homestead) {
-      score = env.coldRisk
-        ? 40 + state.traits.diligence * 28 + (100 - agent.warmth) * 0.25
-        : 13 + state.traits.diligence * 10;
-    } else if (
-      env.coldRisk &&
-      (env.weather === "rain" || env.weather === "storm" || agent.warmth < 55)
-    ) {
-      score = 22 + state.traits.diligence * 12 + (100 - agent.warmth) * 0.25;
-    }
-    if (score > 0) scores.push({ goal: "shelter", score });
-  }
-  if (agent.health < 55) {
-    let score = (100 - agent.health) * 0.7 + 22;
-    if (hasHerb) score += 8;
-    scores.push({ goal: "heal", score });
-  }
-  scores.sort(
-    (a, b) =>
-      b.score - a.score ||
-      (GOAL_ORDER[a.goal] ?? 99) - (GOAL_ORDER[b.goal] ?? 99),
-  );
+  const stage = settlementStageOf(agent);
+  agent.stage = stage;
+  const { metrics } = settlementForAgent(world, runtime, agent);
+  const shelterNeeded =
+    stage !== "survival" &&
+    metrics !== undefined &&
+    metrics.shelterCapacity < metrics.members;
+  const fireNeeded =
+    stage !== "survival" &&
+    metrics !== undefined &&
+    (metrics.campfires < lifeSettlementCampfireTarget(stage) ||
+      metrics.litCampfires < lifeSettlementLitCampfireTarget(stage));
+  const scores: LifeUtilityScore[] = computeLifeGoalScores({
+    agent: { ...agent, stage },
+    traits: state.traits,
+    env,
+    tick,
+    lastTalkTick: state.lastTalkTick,
+    hasFood,
+    hasCooked,
+    hasHerb,
+    shelterNear,
+    shelterNeeded,
+    shelterCount: metrics?.shelters ?? 0,
+    fireNeeded,
+    leisureReady: tick >= state.nextLeisureTick,
+    settlementCriticalNeeds: metrics?.criticalNeeds ?? 0,
+  });
   const top = scores[0];
   const activePlan = state.plan !== null && state.planIndex < state.plan.length;
 
@@ -3818,7 +5487,15 @@ function thinkNpc(
     for (let i = startIndex; i < scores.length; i += 1) {
       const candidate = scores[i]!;
       if (candidate.score < 2) break;
-      const plannerState = buildPlannerStateForNpc(ctx, runtime, state, agent);
+      const plannerState = buildPlannerStateForNpc(
+        ctx,
+        runtime,
+        state,
+        agent,
+        stage,
+        metrics,
+        candidate.goal,
+      );
       const result = planLifeActions(candidate.goal, plannerState, {
         maxExpanded: 3000,
         maxCost: 250,
@@ -4556,7 +6233,19 @@ function handleBuild(
   if (!transform) return "failed";
   const isShelter = actionId === "build_shelter";
   if (state.targetX === null || state.targetY === null) {
-    const site = chooseBuildSite(world, runtime, state.eid, transform.x, transform.y);
+    let ringCenter: Vec2 | null = null;
+    if (agent.stage === "camp" || agent.stage === "village" || agent.stage === "town") {
+      const settlement = getPersistedSettlement(world, runtime, agent.settlementId);
+      if (settlement) ringCenter = { x: settlement.x, y: settlement.y };
+    }
+    const site = chooseBuildSite(
+      world,
+      runtime,
+      state.eid,
+      transform.x,
+      transform.y,
+      ringCenter,
+    );
     if (!site) return "failed";
     state.targetX = site.x;
     state.targetY = site.y;
@@ -4596,6 +6285,9 @@ function handleBuild(
         [LifeShelter, { ownerId: state.id, capacity: LIFE_SHELTER_CAPACITY }],
       ],
     });
+    if (typeof agent.settlementId === "string") {
+      runtime.settlementStructureEids.get(agent.settlementId)?.add(shelterEid);
+    }
     runtime.stats.shelters += 1;
     emitLifeEvent(ctx, {
       kind: "shelter",
@@ -4621,6 +6313,9 @@ function handleBuild(
         ],
       ],
     });
+    if (typeof agent.settlementId === "string") {
+      runtime.settlementStructureEids.get(agent.settlementId)?.add(fireEid);
+    }
     runtime.stats.builds += 1;
     emitLifeEvent(ctx, {
       kind: "build",
@@ -4662,13 +6357,68 @@ function handleRefuelFire(
     }
   }
   if (state.targetEid === null) {
-    let chosen = nearestFire(world, transform.x, transform.y, ISLAND_LIFE_FIRE_SEARCH_RANGE);
-    if (chosen && chosen.lit && chosen.fuelTicks > ISLAND_LIFE_FIRE_LOW_FUEL_TICKS) {
-      chosen = null;
+    let chosen: {
+      eid: EntityId;
+      x: number;
+      y: number;
+      lit: boolean;
+      fuelTicks: number;
+    } | null = null;
+    if (typeof agent.settlementId === "string") {
+      const ownEids = runtime.settlementStructureEids.get(agent.settlementId);
+      if (ownEids !== undefined && ownEids.size > 0) {
+        let bestDist = Infinity;
+        let fallbackDist = Infinity;
+        let fallback: {
+          eid: EntityId;
+          x: number;
+          y: number;
+          lit: boolean;
+          fuelTicks: number;
+        } | null = null;
+        for (const eid of ownEids) {
+          if (!world.hasEntity(eid) || world.getKind(eid) !== "campfire") continue;
+          const fire = world.getComponent(eid, Campfire);
+          const t = world.getTransform(eid);
+          if (!fire || !t || t.space !== DEFAULT_SPACE) continue;
+          const dist = Math.hypot(t.x - transform.x, t.y - transform.y);
+          if (dist > ISLAND_LIFE_FIRE_SEARCH_RANGE) continue;
+          if (dist < fallbackDist) {
+            fallbackDist = dist;
+            fallback = {
+              eid,
+              x: t.x,
+              y: t.y,
+              lit: fire.lit === true,
+              fuelTicks: fire.fuelTicks,
+            };
+          }
+          const needsFuel =
+            fire.lit !== true || fire.fuelTicks <= ISLAND_LIFE_FIRE_LOW_FUEL_TICKS;
+          if (!needsFuel) continue;
+          if (dist < bestDist) {
+            bestDist = dist;
+            chosen = {
+              eid,
+              x: t.x,
+              y: t.y,
+              lit: fire.lit === true,
+              fuelTicks: fire.fuelTicks,
+            };
+          }
+        }
+        if (!chosen) chosen = fallback;
+      }
     }
     if (!chosen) {
-      // Fall back to any campfire in range (e.g. another fire was refuelled).
       chosen = nearestFire(world, transform.x, transform.y, ISLAND_LIFE_FIRE_SEARCH_RANGE);
+      if (chosen && chosen.lit && chosen.fuelTicks > ISLAND_LIFE_FIRE_LOW_FUEL_TICKS) {
+        chosen = null;
+      }
+      if (!chosen) {
+        // Fall back to any campfire in range (e.g. another fire was refuelled).
+        chosen = nearestFire(world, transform.x, transform.y, ISLAND_LIFE_FIRE_SEARCH_RANGE);
+      }
     }
     if (!chosen) return "failed";
     state.targetEid = chosen.eid;
@@ -4992,6 +6742,136 @@ function handleSocialize(
   return "done";
 }
 
+function handleLeisure(
+  ctx: GameContext,
+  runtime: LifeRuntime,
+  walls: readonly WallCollider[],
+  state: LifeNpcRuntime,
+  agent: LifeAgentComponent,
+): ActionStatus {
+  const world = ctx.world;
+  const transform = world.getTransform(state.eid);
+  if (!transform) return "failed";
+  if (agent.stage !== "village" && agent.stage !== "town") return "failed";
+  const ownEids =
+    typeof agent.settlementId === "string"
+      ? runtime.settlementStructureEids.get(agent.settlementId)
+      : undefined;
+  if (state.targetEid !== null) {
+    const exists = world.hasEntity(state.targetEid);
+    const kind = exists ? world.getKind(state.targetEid) : undefined;
+    const target = exists ? world.getTransform(state.targetEid) : undefined;
+    const owned = ownEids === undefined || ownEids.has(state.targetEid);
+    const valid =
+      owned &&
+      target !== undefined &&
+      target.space === DEFAULT_SPACE &&
+      (kind === "shelter" ||
+        (kind === "campfire" && world.getComponent(state.targetEid, Campfire)?.lit === true));
+    if (!valid) {
+      state.targetEid = null;
+      state.targetX = null;
+      state.targetY = null;
+      state.progress = 0;
+    } else {
+      state.targetX = target.x;
+      state.targetY = target.y;
+    }
+  }
+  if (state.targetEid === null) {
+    let chosen: { eid: EntityId; x: number; y: number } | null = null;
+    // Prefer structures belonging to the member's own settlement; only if
+    // no owned map exists yet (freshly restored before cadence) fall back to
+    // a bounded nearest search so leisure never wanders across the island.
+    if (ownEids !== undefined && ownEids.size > 0) {
+      let bestFireDist = Infinity;
+      let bestFire: { eid: EntityId; x: number; y: number } | null = null;
+      let bestShelterDist = Infinity;
+      let bestShelter: { eid: EntityId; x: number; y: number } | null = null;
+      for (const eid of ownEids) {
+        if (!world.hasEntity(eid)) continue;
+        const kind = world.getKind(eid);
+        const t = world.getTransform(eid);
+        if (!t || t.space !== DEFAULT_SPACE) continue;
+        const dist = Math.hypot(t.x - transform.x, t.y - transform.y);
+        if (dist > 60) continue;
+        if (kind === "campfire" && world.getComponent(eid, Campfire)?.lit === true) {
+          if (dist < bestFireDist) {
+            bestFireDist = dist;
+            bestFire = { eid, x: t.x, y: t.y };
+          }
+        } else if (kind === "shelter" && dist < bestShelterDist) {
+          bestShelterDist = dist;
+          bestShelter = { eid, x: t.x, y: t.y };
+        }
+      }
+      chosen = bestFire ?? bestShelter;
+    } else {
+      const fire = nearestLitFire(world, transform.x, transform.y, LIFE_SETTLEMENT_STAY_RADIUS);
+      if (fire) chosen = { eid: fire.eid, x: fire.x, y: fire.y };
+      else {
+        const shelter = nearestShelter(
+          world,
+          transform.x,
+          transform.y,
+          LIFE_SETTLEMENT_STAY_RADIUS,
+        );
+        if (shelter) chosen = { eid: shelter.eid, x: shelter.x, y: shelter.y };
+      }
+    }
+    if (!chosen) return "failed";
+    state.targetEid = chosen.eid;
+    state.targetX = chosen.x;
+    state.targetY = chosen.y;
+    state.progress = 0;
+  }
+  if (state.targetX === null || state.targetY === null) return "failed";
+  const dist = Math.hypot(state.targetX - transform.x, state.targetY - transform.y);
+  if (dist > 2.2) {
+    agent.action = "moving";
+    const res = moveNpcToward(
+      ctx,
+      runtime,
+      walls,
+      state,
+      state.targetX,
+      state.targetY,
+      ISLAND_LIFE_NPC_SPEED,
+      2.1,
+    );
+    if (res === "stuck") return "failed";
+    return "running";
+  }
+  const kind = world.getKind(state.targetEid);
+  if (kind === "campfire" && world.getComponent(state.targetEid, Campfire)?.lit !== true) {
+    return "failed";
+  }
+  agent.action = "relaxing";
+  state.progress += 1;
+  if (state.progress < ISLAND_LIFE_LEISURE_TICKS) return "running";
+  agent.social = clampStat(agent.social + 30);
+  agent.energy = clampStat(agent.energy + 10);
+  runtime.stats.leisures += 1;
+  state.nextLeisureTick =
+    ctx.tick +
+    ISLAND_LIFE_LEISURE_COOLDOWN_TICKS +
+    (hash32(state.eid, ctx.tick, 0x1e15) % 240);
+  const x = transform.x;
+  const y = transform.y;
+  emitLifeEvent(ctx, {
+    kind: "leisure",
+    entityId: state.eid,
+    name: agent.name,
+    x,
+    y,
+    text:
+      kind === "campfire"
+        ? `${agent.name}在篝火边歇息，和邻里闲谈`
+        : `${agent.name}在棚子边歇息，和邻里闲谈`,
+  });
+  return "done";
+}
+
 function handleHeal(
   ctx: GameContext,
   runtime: LifeRuntime,
@@ -5047,6 +6927,7 @@ function executeNpcAction(
   if (actionId === "socialize") {
     return handleSocialize(ctx, runtime, walls, state, agent, env);
   }
+  if (actionId === "leisure") return handleLeisure(ctx, runtime, walls, state, agent);
   if (actionId === "heal") return handleHeal(ctx, runtime, state, agent);
   return "failed";
 }
@@ -5338,6 +7219,7 @@ export const lifeAgentSystem: System = (ctx: GameContext): void => {
 export const islandLifeSystems: readonly System[] = [
   lifeEcologySystem,
   lifeAnimalSystem,
+  lifeSettlementSystem,
   lifeAgentSystem,
 ];
 
@@ -5383,6 +7265,21 @@ export interface IslandLifeStats {
     rests: number;
     heals: number;
     refuels: number;
+    leisure: number;
+  };
+  settlements: {
+    count: number;
+    totalMembers: number;
+    unaffiliated: number;
+    byStage: Record<LifeStage, number>;
+    transitions: {
+      founded: number;
+      merged: number;
+      advanced: number;
+      regressed: number;
+      dissolved: number;
+    };
+    list: LifeSettlement[];
   };
   social: {
     talks: number;
@@ -5596,6 +7493,25 @@ export function getIslandLifeStats(world: World): IslandLifeStats {
     if (world.getTransform(eid)?.space === DEFAULT_SPACE) shelters += 1;
   }
 
+  const settlementsComponent =
+    worldEid !== undefined ? world.getComponent(worldEid, LifeSettlements) : undefined;
+  const settlementList = (settlementsComponent?.settlements ?? [])
+    .slice()
+    .sort((a, b) => compareSettlementIds(a.id, b.id))
+    .map((settlement) => ({ ...settlement }));
+  const settlementsByStage: Record<LifeStage, number> = {
+    survival: 0,
+    camp: 0,
+    village: 0,
+    town: 0,
+  };
+  let settlementTotalMembers = 0;
+  for (const settlement of settlementList) {
+    settlementsByStage[settlement.stage] = (settlementsByStage[settlement.stage] ?? 0) + 1;
+    settlementTotalMembers += settlement.members;
+  }
+  const unaffiliated = agents.filter((agent) => agent.settlementId === null).length;
+
   return {
     scenario: ISLAND_LIFE_SCENARIO,
     npcCount: ISLAND_LIFE_CONFIG.npcCount,
@@ -5620,6 +7536,21 @@ export function getIslandLifeStats(world: World): IslandLifeStats {
       rests: stats.rests,
       heals: stats.heals,
       refuels: stats.refuels,
+      leisure: stats.leisures,
+    },
+    settlements: {
+      count: settlementList.length,
+      totalMembers: settlementTotalMembers,
+      unaffiliated,
+      byStage: settlementsByStage,
+      transitions: {
+        founded: stats.settlementFounded,
+        merged: stats.settlementMerged,
+        advanced: stats.stageAdvanced,
+        regressed: stats.stageRegressed,
+        dissolved: stats.settlementDissolved,
+      },
+      list: settlementList,
     },
     social: {
       talks: stats.talks,

@@ -713,7 +713,9 @@ the survival container the live trace uses the same survival JSONL schema with
 `meta.gameId` `"survival-island-town"` / `"survival-island-life"` and the
 128×128 `希望岛` map; the observer renders both via survival mode (island-town
 settlement kinds, island-life `villager`/`shelter`/campfires/animals; legacy
-`ecology` samples stay at initial values in island-life).
+`ecology` samples stay at initial values in island-life; island-life
+`LifeSettlements`/stages and `settlement`/`stage`/`leisure` events are not
+traced).
 
 The file is truncated on server start and a final sample is written on graceful
 shutdown. To view it with the host observer dashboard (`pnpm serve:observer`,
@@ -907,16 +909,42 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   and portal scale/seed. It uses game id `survival-island-life` and its own
   snapshot `gameState` (`{scenario, seed, mapSize, npcCount, worldScale,
   isletSeed, isletWidth, isletHeight}`); mismatched config fails restore
-  (`Island life snapshot config mismatch`), and existing default/island-town
-  snapshots do not match the life game id. Offline freezes islanders/animals/
-  ecology/NPC inventory spoil/resource recovery while base clock/crops/
-  campfires/player spoil/progression advance; cumulative counters persisted in
-  `LifeEcology.stats` survive restore/offline. Default 2-day lab: 50/50
-  survivors, 0 deaths, ~0.56 ms/tick, 623 entities; 5/10/20-day default probes
-  all end with 50/50 survivors and 0 NPC deaths (prior 10/20-day 47/50 with 3
-  starvation deaths were movement-trap deaths fixed by A* nav + stuck
-  detection + emergency eating), rabbits/boars food-limited (97–107 / 34–53)
-  below safety caps 110/55, wolves 8 by day 20. Use a
+  (`Island life snapshot config mismatch`), and restore strictly validates
+  `LifeSettlements` (finite/nonnegative ints, unique `settlement-<N>` ids,
+  `litCampfires <= campfires`, `nextId` above max suffix, finite x/y) and
+  every `LifeAgent` membership/stage; existing default/island-town snapshots
+  do not match the life game id. Offline freezes islanders/animals/ecology/NPC
+  inventory spoil/resource recovery and `LifeSettlements`/stages while base
+  clock/crops/campfires/player spoil/progression advance; cumulative counters
+  persisted in `LifeEcology.stats` and persisted settlement membership/stages
+  survive restore/offline (restored settlement metrics are recomputed from
+  actual agents/inventories; transient `settlementRegressTicks` resets on
+  restore). The scenario adds 34 components (7 scenario incl. replicated
+  `LifeSettlements` cadence 10 and `LifeAgent.settlementId/stage`) and a
+  stage/settlement slice (survival→camp→village→town thresholds/gating/
+  leisure/events; every structure cluster creates a settlement; old-id match
+  by runtime structure overlap then center fallback MATCH_RADIUS=16; merge
+  keeps min id and emits `merged` with `absorbedId`; membership nearest
+  JOIN=26 or existing within STAY_RADIUS=38 else unaffiliated; zero-structure
+  old settlements regress through hysteresis and dissolve only at survival
+  with zero structures via `dissolved` event + `settlementDissolved`;
+  village/town require `litCampfires >= 1`; regression checks lit<1 for
+  village/town and structures<=0 for settled stages). Default 2-day lab:
+  50/50 survivors, 0 deaths, ~0.54–0.58 ms/tick, 3 settlements (1 camp, 2
+  village), 50/0 members/unaffiliated, 1 leisure, 1 refuel, 10/10 lit fires,
+  8 shelters, 637 entities; 5-day: 3 settlements (1 camp, 1 village, 1 town),
+  49/1, 43 refuels, 73 leisure, 5/10 lit fires, 12 shelters; 10-day: 3
+  settlements (1 camp, 1 village, 1 town), 43/7 (7 far islanders at 41.65–56.4
+  units), 99 refuels, 245 leisure, 5/10 lit fires, 16 shelters; 20-day: 4
+  settlements (1 survival, 2 village, 1 town), 50/0, 229 refuels, 733 leisure,
+  6/12 lit fires, 21 shelters, 50/50 survivors, 0 NPC deaths, transitions
+  regressed 9 / dissolved 0 (the day-20 `survival` settlement has 0 spatial
+  members and 4 fires/3 shelters retained by design; prior 10/20-day 47/50
+  with 3 starvation deaths were movement-trap deaths fixed by A* nav + stuck
+  detection + emergency eating), rabbits/boars food-limited (103–107 / 42–53)
+  below safety caps 110/55, wolves 8 by day 5. Stage thresholds are slice
+  tuning for the low-pop/simple-structure vertical slice, not full town
+  content. Use a
   fresh `WORLD_ID`/data directory when switching; in plain `pnpm start` /
   `docker run` without `WORLD_ID` the world id defaults to the game id
   `survival-island-life`, while Compose files pin `WORLD_ID=survival-island`
@@ -926,12 +954,14 @@ persisted in `/data/accounts.json`) and are used by clients as `hello.token`;
   scenarios default to `192`. With 300 villagers at radius 192, join state is
   large (~180 KB) and an active client can see ~0.4–0.6 MB/s peak while the
   town is busy; the default island-life world (50 islanders + animals/360
-  resources at radius 192, ~623 entities after the ecology/animal/navigation fixes)
+  resources at radius 192, ~637 entities after the stage/settlement slice)
   measured comparable join state/steady-state per active client in legacy
   full-upsert captures (~189 KB initial / ~0.45 MB/s before the latest entity
   additions; re-measure if bandwidth-critical). For remote/production clients
   lower `VIEW_RADIUS` (the replicated `Settlement` HUD totals stay
-  authoritative under AOI; life HUD aggregates are visible entities only) or
+  authoritative under AOI; island-life settlement HUD totals come from the
+  replicated `LifeSettlements` world singleton, while need/animal aggregates
+  cover visible entities only) or
   budget the bandwidth (local demo is fine).
   `docker-compose.yml` / `docker-compose.prod.yml` pin `VIEW_RADIUS=24` for
   `world-survival`, and the basic Compose file does not pass arbitrary `.env`

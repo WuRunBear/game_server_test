@@ -61,7 +61,8 @@ export type LifeGoalId =
   | "rest"
   | "socialize"
   | "shelter"
-  | "heal";
+  | "heal"
+  | "leisure";
 
 const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
   {
@@ -251,6 +252,14 @@ const LIFE_GOAP_ACTION_LIST: LifeGoapAction[] = [
     preconditions: { hasHerb: true, healed: false },
     effects: { hasHerb: false, healed: true },
   },
+  {
+    id: "leisure",
+    label: "relax at camp",
+    cost: 2,
+    // Stage-gated: `canLeisure` is only set for village/town members.
+    preconditions: { canLeisure: true, relaxed: false },
+    effects: { relaxed: true },
+  },
 ];
 export const LIFE_GOAP_ACTIONS: readonly LifeGoapAction[] = Object.freeze(LIFE_GOAP_ACTION_LIST);
 
@@ -268,6 +277,7 @@ export const LIFE_GOAP_GOALS: Readonly<
   socialize: Object.freeze({ socialized: true }),
   shelter: Object.freeze({ shelterBuilt: true }),
   heal: Object.freeze({ healed: true }),
+  leisure: Object.freeze({ relaxed: true }),
 });
 
 /** Default symbolic starting state for the island-life action catalogue. */
@@ -297,6 +307,8 @@ export function initialLifePlannerState(overrides: LifeState = {}): LifeState {
     rested: false,
     socialized: false,
     healed: false,
+    canLeisure: false,
+    relaxed: false,
     ...overrides,
   };
 }

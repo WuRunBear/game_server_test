@@ -1042,7 +1042,8 @@
     cook: "烹饪",
     explore: "探索",
     flee: "逃跑",
-    heal: "治疗"
+    heal: "治疗",
+    leisure: "休闲"
   };
   var LIFE_ACTION_LABELS = {
     moving: "移动",
@@ -1061,6 +1062,8 @@
     sharing: "分享",
     sheltering: "避护",
     socializing: "社交",
+    relaxing: "放松",
+    healing: "治疗",
     fleeing: "逃跑",
     wandering: "闲逛",
     gather: "采集",
@@ -1091,7 +1094,20 @@
     cook: "烹饪",
     rest: "休息",
     socialize: "社交",
-    heal: "用草药疗伤"
+    heal: "用草药疗伤",
+    leisure: "放松"
+  };
+  var LIFE_STAGE_LABELS = {
+    survival: "求生",
+    camp: "营地",
+    village: "村落",
+    town: "城镇"
+  };
+  var LIFE_STAGE_ORDER = {
+    survival: 0,
+    camp: 1,
+    village: 2,
+    town: 3
   };
   var LIFE_SPECIES_LABELS = {
     rabbit: "野兔",
@@ -1120,7 +1136,10 @@
     talk: "对话",
     trade: "交易",
     attack: "攻击",
-    flee: "逃跑"
+    flee: "逃跑",
+    settlement: "聚落",
+    stage: "阶段",
+    leisure: "休闲"
   };
   var LIFE_CAUSE_LABELS = {
     starvation: "饥饿",
@@ -1748,6 +1767,11 @@
   function lifeAgentInfo(ent) {
     var c = comp(ent, "LifeAgent");
     if (!c) return null;
+    var stage = lifeFieldText(c.stage, 16);
+    var stageLabel = lifeStageLabel(stage);
+    var settlementId = lifeFieldText(c.settlementId, 24);
+    var hasSettlementId = Object.prototype.hasOwnProperty.call(c, "settlementId");
+    var settlementText = settlementId || ((hasSettlementId || stageLabel) ? "野外" : "");
     return {
       id: typeof c.id === "string" ? cleanText(c.id, 24) : "",
       name: typeof c.name === "string" ? cleanText(c.name, 24) : "",
@@ -1758,7 +1782,11 @@
       social: finiteNumber(c.social),
       health: finiteNumber(c.health),
       goal: typeof c.goal === "string" ? cleanText(c.goal, 32) : "",
-      action: typeof c.action === "string" ? cleanText(c.action, 32) : ""
+      action: typeof c.action === "string" ? cleanText(c.action, 32) : "",
+      stage: stage,
+      stageLabel: stageLabel,
+      settlementId: settlementId,
+      settlementText: settlementText
     };
   }
 
@@ -1808,6 +1836,119 @@
     return value === null || value === undefined ? "—" : fmtNum(value);
   }
 
+  function lifeFieldText(raw, maxLen) {
+    if (typeof raw === "string") return cleanText(raw, maxLen || 24);
+    if (typeof raw === "number" && Number.isFinite(raw)) return String(raw);
+    return "";
+  }
+
+  function lifeStageLabel(raw) {
+    var s = typeof raw === "string" ? raw.trim() : "";
+    if (!s) return "";
+    var key = s.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(LIFE_STAGE_LABELS, key)) return LIFE_STAGE_LABELS[key];
+    return cleanText(s, 16);
+  }
+
+  function lifeStageRank(raw) {
+    var s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    if (!s) return -1;
+    return Object.prototype.hasOwnProperty.call(LIFE_STAGE_ORDER, s) ? LIFE_STAGE_ORDER[s] : -1;
+  }
+
+  function lifeNonNegInt(value) {
+    var n = finiteNumber(value);
+    return n === null ? 0 : Math.max(0, Math.floor(n));
+  }
+
+  function readLifeSettlements() {
+    var c = comp(worldEntity(), "LifeSettlements");
+    if (!c || !Array.isArray(c.settlements)) return [];
+    var rows = [];
+    for (var i = 0; i < c.settlements.length; i += 1) {
+      var raw = c.settlements[i];
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      var id = lifeFieldText(raw.id, 24);
+      if (!id) continue;
+      var stage = typeof raw.stage === "string" ? cleanText(raw.stage, 16).toLowerCase() : "";
+      var campfires = lifeNonNegInt(raw.campfires);
+      var litCampfires = Math.min(campfires, lifeNonNegInt(raw.litCampfires));
+      rows.push({
+        id: id,
+        x: finiteNumber(raw.x),
+        y: finiteNumber(raw.y),
+        stage: stage,
+        stageLabel: lifeStageLabel(stage),
+        stageRank: lifeStageRank(stage),
+        members: lifeNonNegInt(raw.members),
+        campfires: campfires,
+        litCampfires: litCampfires,
+        shelters: lifeNonNegInt(raw.shelters),
+        shelterCapacity: lifeNonNegInt(raw.shelterCapacity),
+        tools: lifeNonNegInt(raw.tools),
+        foodUnits: lifeNonNegInt(raw.foodUnits),
+        stableTicks: lifeNonNegInt(raw.stableTicks),
+        foundedTick: lifeNonNegInt(raw.foundedTick),
+        stageSinceTick: lifeNonNegInt(raw.stageSinceTick)
+      });
+    }
+    return rows;
+  }
+
+  function summarizeLifeSettlements(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    var primary = rows[0];
+    for (var i = 1; i < rows.length; i += 1) {
+      var s = rows[i];
+      if (s.stageRank !== primary.stageRank) {
+        if (s.stageRank > primary.stageRank) primary = s;
+        continue;
+      }
+      if (s.members !== primary.members) {
+        if (s.members > primary.members) primary = s;
+        continue;
+      }
+      if (s.stableTicks !== primary.stableTicks) {
+        if (s.stableTicks > primary.stableTicks) primary = s;
+        continue;
+      }
+      if (s.id < primary.id) primary = s;
+    }
+    return { count: rows.length, primary: primary, list: rows };
+  }
+
+  function lifeSettlementTitle(s) {
+    if (!s) return "";
+    var parts = [];
+    if (s.stageLabel) parts.push(s.stageLabel);
+    parts.push("成员 " + s.members);
+    parts.push("庇护所 " + s.shelters + (s.shelterCapacity > 0 ? "/" + s.shelterCapacity : ""));
+    parts.push("篝火 " + s.campfires + "（点燃 " + s.litCampfires + "）");
+    if (s.tools > 0) parts.push("工具 " + s.tools);
+    if (s.foodUnits > 0) parts.push("食物 " + s.foodUnits);
+    return s.id + (parts.length > 0 ? "：" + parts.join(" · ") : "");
+  }
+
+  function lifeSettlementSummaryText(summary) {
+    if (!summary || !summary.primary) return "";
+    var p = summary.primary;
+    var totalMembers = 0, totalShelters = 0, totalCampfires = 0;
+    for (var i = 0; i < summary.list.length; i += 1) {
+      var row = summary.list[i];
+      totalMembers += row.members;
+      totalShelters += row.shelters;
+      totalCampfires += row.campfires;
+    }
+    var parts = [];
+    if (p.stageLabel) parts.push("阶段：" + p.stageLabel);
+    parts.push("岛民 " + totalMembers);
+    parts.push("庇护所 " + totalShelters);
+    parts.push("篝火 " + totalCampfires);
+    var text = parts.join(" · ");
+    if (summary.count > 1) text = "聚落 " + summary.count + " · " + text;
+    return text;
+  }
+
   function lifeScenarioId() {
     var sc = state.content && state.content.scenario &&
       typeof state.content.scenario === "object" && !Array.isArray(state.content.scenario)
@@ -1853,7 +1994,7 @@
       total: 0,
       authoritative: false
     };
-    var lifeActive = lifeScenarioId() === "island-life";
+    var lifeActive = lifeScenarioId() === "island-life" || !!comp(worldEntity(), "LifeSettlements");
     state.entities.forEach(function (ent) {
       if (!ent || typeof ent.kind !== "string") return;
       if (!lifeActive && (comp(ent, "LifeAgent") || comp(ent, "LifeCreature"))) lifeActive = true;
@@ -1980,7 +2121,9 @@
       energySum: 0, energyN: 0,
       warmthSum: 0, warmthN: 0,
       socialSum: 0, socialN: 0,
-      healthSum: 0, healthN: 0
+      healthSum: 0, healthN: 0,
+      settlements: [],
+      settlementSummary: null
     };
     state.entities.forEach(function (ent) {
       if (!ent || typeof ent.kind !== "string") return;
@@ -2017,7 +2160,10 @@
         if (spRaw) counts.species[spRaw] = (counts.species[spRaw] || 0) + 1;
       }
     });
-    counts.active = counts.scenarioId === "island-life" || counts.agents > 0 || counts.creatures > 0;
+    counts.settlements = readLifeSettlements();
+    counts.settlementSummary = summarizeLifeSettlements(counts.settlements);
+    counts.active = counts.scenarioId === "island-life" || counts.agents > 0 || counts.creatures > 0 ||
+      counts.settlements.length > 0;
     return counts;
   }
 
@@ -2027,6 +2173,8 @@
 
   function lifeSummaryText(counts) {
     if (!counts || !counts.active) return "";
+    var settlementText = lifeSettlementSummaryText(counts.settlementSummary);
+    if (settlementText) return settlementText;
     return "岛民 " + counts.villagers + " · 庇护所 " + counts.shelters + " · 篝火 " + counts.campfires;
   }
 
@@ -2043,6 +2191,13 @@
     el.hudLife.textContent = lifeSummaryText(counts);
     el.hudLifeChip.classList.remove("hidden");
     var titleParts = ["海岛生存：岛民 " + counts.villagers];
+    if (counts.settlementSummary) {
+      var settleParts = [];
+      for (var si = 0; si < counts.settlementSummary.list.length; si += 1) {
+        settleParts.push(lifeSettlementTitle(counts.settlementSummary.list[si]));
+      }
+      titleParts.push("聚落 " + counts.settlementSummary.count + "（" + settleParts.join("；") + "）");
+    }
     if (counts.agents > 0) {
       titleParts.push("需求均值：饥饿 " + lifeAvgText(counts.hungerSum, counts.hungerN) +
         " · 口渴 " + lifeAvgText(counts.thirstSum, counts.thirstN) +
@@ -3414,6 +3569,56 @@
     return "";
   }
 
+  function lifeEventServerText(raw) {
+    if (typeof raw !== "string") return "";
+    var s = cleanText(raw, 220);
+    if (!s) return "";
+    // Ignore raw JSON/object dumps so logs always show readable Chinese text.
+    if (/^[\[{]/.test(s)) return "";
+    if (/^\[object\s+[^\]]+\]$/i.test(s)) return "";
+    if (/^"[^"]+"\s*:/.test(s)) return "";
+    return s;
+  }
+
+  function lifeEventLeisureName(p) {
+    if (typeof p.name === "string" && p.name.trim()) return cleanText(p.name, 24);
+    var eid = finiteNumber(p.entityId);
+    if (eid !== null) {
+      var resolved = entityDisplayName(eid);
+      if (resolved && !/^实体#/.test(resolved)) return cleanText(resolved, 24);
+    }
+    return "";
+  }
+
+  function lifeEventSettlementBody(kindKey, p) {
+    var sid = lifeFieldText(p.settlementId, 24);
+    var label = sid ? "聚落 " + sid : "聚落";
+    var stage = lifeStageLabel(p.stage);
+    var stageSuffix = stage ? "（" + stage + "）" : "";
+    if (kindKey === "settlement") {
+      var sPhase = typeof p.phase === "string" ? p.phase.trim().toLowerCase() : "";
+      if (sPhase === "merged") {
+        var absorbed = lifeFieldText(p.absorbedId, 24);
+        return label + " 已合并" + (absorbed ? "（吸收 " + absorbed + "）" : "") + stageSuffix;
+      }
+      if (sPhase === "dissolved") return label + " 已解散" + stageSuffix;
+      return label + " 成立" + stageSuffix;
+    }
+    var from = lifeStageLabel(p.fromStage);
+    var to = lifeStageLabel(p.toStage);
+    var phase = typeof p.phase === "string" ? p.phase.trim().toLowerCase() : "";
+    var regressed = phase === "regressed";
+    if (phase !== "advanced" && phase !== "regressed") {
+      var fr = lifeStageRank(p.fromStage);
+      var tr = lifeStageRank(p.toStage);
+      regressed = fr >= 0 && tr >= 0 && tr < fr;
+    }
+    if (from && to) return label + " 从 " + from + (regressed ? " 退回 " : " 发展为 ") + to;
+    if (to) return label + (regressed ? " 退回至 " : " 进入 ") + to;
+    if (from) return label + (regressed ? " 从 " + from + " 退回" : " 从 " + from + " 阶段变化");
+    return label + (regressed ? " 阶段退回" : " 阶段变化");
+  }
+
   function formatLifeEvent(p) {
     var kindRaw = typeof p.kind === "string" ? p.kind.trim() : "";
     var kindKey = kindRaw.toLowerCase();
@@ -3421,7 +3626,7 @@
       ? (Object.prototype.hasOwnProperty.call(LIFE_EVENT_KIND_LABELS, kindKey)
         ? LIFE_EVENT_KIND_LABELS[kindKey] : cleanText(kindRaw, 20))
       : "";
-    var subject = lifeEventSubject(p);
+    var subject = kindKey === "leisure" ? lifeEventLeisureName(p) : lifeEventSubject(p);
     var byName = typeof p.byName === "string" && p.byName.trim()
       ? cleanText(p.byName.trim(), 24)
       : lifeEventActor(p.by);
@@ -3432,7 +3637,7 @@
         ? LIFE_CAUSE_LABELS[causeKey] : cleanText(causeRaw, 24))
       : "";
     var pos = eventPositionText(p);
-    var body = typeof p.text === "string" ? cleanText(p.text, 220) : "";
+    var body = lifeEventServerText(p.text);
     if (!body) {
       switch (kindKey) {
         case "birth":
@@ -3469,6 +3674,13 @@
         case "shelter":
           body = (subject || byName || "岛民") + " 进入了庇护所";
           break;
+        case "leisure":
+          body = (subject || "岛民") + " 正在休闲放松";
+          break;
+        case "settlement":
+        case "stage":
+          body = lifeEventSettlementBody(kindKey, p);
+          break;
         default: {
           var who = byName && subject && byName !== subject
             ? byName + " 与 " + subject : (byName || subject);
@@ -3491,6 +3703,7 @@
     }
     if (pos && !/[（(]\s*-?\d/.test(body)) body += pos;
     var line = kindText ? kindText + "：" + body : body;
+    if (kindKey === "settlement" && kindText && body.indexOf(kindText) === 0) line = body;
     var level = kindKey === "death" ? "warn" : (kindKey === "birth" ? "info" : "event");
     return { level: level, text: line };
   }
@@ -6595,6 +6808,10 @@
           " · 健康 " + lifeNeedText(lifeInfo.health));
         lines.push("目标：" + lifeCodeLabel(lifeInfo.goal, LIFE_GOAL_LABELS, 20) +
           " · 行动：" + lifeCodeLabel(lifeInfo.action, LIFE_ACTION_LABELS, 20));
+        var lifeStageParts = [];
+        if (lifeInfo.stageLabel) lifeStageParts.push("阶段：" + lifeInfo.stageLabel);
+        if (lifeInfo.settlementText) lifeStageParts.push("聚落：" + lifeInfo.settlementText);
+        if (lifeStageParts.length > 0) lines.push(lifeStageParts.join(" · "));
         if (lifeInfo.id && lifeInfo.id !== lifeTitle) lines.push("编号：" + lifeInfo.id);
         lines.push("实体 #" + ent.id);
         return { title: title, lines: lines };
@@ -7238,7 +7455,7 @@
     // Draw entities in the current space (excluding global "world" singleton and non-spatial entities)
     var curSpace = currentSpace();
     var drawList = [];
-    var lifeActive = lifeScenarioId() === "island-life";
+    var lifeActive = lifeScenarioId() === "island-life" || !!comp(worldEntity(), "LifeSettlements");
     var townCounts = {
       villagers: 0, gatherers: 0, builders: 0, settlers: 0,
       constructionSites: 0, shelters: 0, storehouses: 0, workshops: 0,
