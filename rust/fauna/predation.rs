@@ -63,8 +63,12 @@ impl Prey {
     // earlier gives no advantage if the prey has reached cover since then.
     pub(super) fn chance(&self, s: &EcologySave, p: Point) -> u16 {
         let i = p.cell(s.cols);
-        let cover = u16::from(s.cells[i][2]) / self.grass_divisor
-            + u16::from(sample(s, p).depth / 2 + s.canopy[i] / 12);
+        let concealment = if s.pioneer_habitats() {
+            u16::from(super::cover(s, p)) / self.grass_divisor
+        } else {
+            u16::from(s.cells[i][2]) / self.grass_divisor + u16::from(s.canopy[i] / 12)
+        };
+        let cover = concealment + u16::from(sample(s, p).depth / 2);
         (self.catch_base + self.catch_per_animal).saturating_sub(cover)
     }
 }
@@ -89,8 +93,26 @@ impl Predation {
             })
     }
 
-    // Compare resting places using only prey visible from here. Crossing
-    // a lookup boundary cannot erase the sighting or reveal a distant meal.
+    // Smell can bias exploration toward a patch even when nothing is in
+    // sight. Opposing sources cancel. The result carries no animal identity,
+    // distance, reserves or permission to chase through vegetation.
+    fn scent(&self, s: &EcologySave, at: Point, wildlife: &Wildlife) -> (f64, f64) {
+        const RANGE: f64 = 340.;
+        let mut dx = 0.;
+        let mut dy = 0.;
+        for prey in self.diet {
+            for p in wildlife.scent_sources(s, at, RANGE, prey.herd.kind) {
+                let distance = at.distance_squared(p).sqrt();
+                let strength = (1. - distance / RANGE) / distance.max(1.);
+                dx += (p.x - at.x) * strength;
+                dy += (p.y - at.y) * strength;
+            }
+        }
+        let scale = dx.hypot(dy).max(1.);
+        (dx / scale, dy / scale)
+    }
+
+    // A direct sighting supersedes a diffuse scent while the animal is visible.
     pub(super) fn food_signal(
         &self,
         s: &EcologySave,
@@ -100,10 +122,17 @@ impl Predation {
         let known = self
             .sighted(s, at, wildlife)
             .map(|(_, _, p, meal)| (p, f64::from(self.usable_energy(meal) * 4).min(100.)));
-        move |candidate| {
-            known.map_or(0, |(p, value)| {
+        let (dx, dy) = if known.is_none() && s.pioneer_habitats() {
+            self.scent(s, at, wildlife)
+        } else {
+            (0., 0.)
+        };
+        move |candidate: Point| {
+            if let Some((p, value)) = known {
                 (value * (1. - candidate.distance_squared(p).sqrt() / SIGHT).max(0.)) as u8
-            })
+            } else {
+                ((candidate.x - at.x) * dx + (candidate.y - at.y) * dy).clamp(0., 100.) as u8
+            }
         }
     }
 

@@ -93,7 +93,11 @@ pub(super) fn founders(s: &mut EcologySave, t: &Terrain) {
         .map(|i| (draw(s.seed ^ 0x43fb, 0, i), i))
         .collect();
     candidates.sort_unstable();
-    for (rank, cell) in candidates.into_iter().take(t.land.len().div_ceil(24)) {
+    populate(s, candidates.into_iter().take(t.land.len().div_ceil(24)));
+}
+
+pub(super) fn populate(s: &mut EcologySave, sites: impl Iterator<Item = (u32, usize)>) {
+    for (rank, cell) in sites {
         s.foxes.push(Fox {
             id: s.foxes.len() as u64 + 1,
             cell,

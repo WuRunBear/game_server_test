@@ -44,6 +44,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "severe",
             "rabbits",
             "voles",
+            "foxes",
         ],
     ),
     (
@@ -81,7 +82,14 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("construction", &["huts", "fields", "depots", "cooperative"]),
     (
         "habitats",
-        &["wildBlocks", "rabbitBlocks", "voleBlocks", "mixedBlocks"],
+        &[
+            "wildBlocks",
+            "rabbitBlocks",
+            "voleBlocks",
+            "mixedBlocks",
+            "emptyPreyBlocks",
+            "preyCaughtToday",
+        ],
     ),
     ("autonomy", &["placeReports", "workResumed", "workJoined"]),
     (

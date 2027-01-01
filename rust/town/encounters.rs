@@ -29,6 +29,24 @@ const KINDS: &[&str] = &[
     "refused", "drive", "bitten", "hunt", "missed", "crop", "scraps",
 ];
 impl Log {
+    // The day's captures include people. A busy log may already have
+    // evicted a kill, so only use its exact daily count while complete.
+    pub(super) fn hunt_bound(&self, tick: u64) -> u32 {
+        let start = tick.saturating_sub(1) / CYCLE * CYCLE;
+        if self.recent.len() == HISTORY && self.recent[0].tick > start {
+            return self
+                .totals
+                .get("hunt")
+                .copied()
+                .unwrap_or(0)
+                .min(u64::from(u32::MAX)) as u32;
+        }
+        self.recent
+            .iter()
+            .filter(|e| e.tick > start && e.kind == "hunt")
+            .count() as u32
+    }
+
     fn record(&mut self, tick: u64, signals: Vec<Signal>) {
         for e in signals {
             debug_assert!(KINDS.contains(&e.kind), "unknown encounter {}", e.kind);
@@ -163,9 +181,11 @@ impl Town {
             .collect()
     }
     fn fox(s: &EcologySave, f: &crate::ecology::Fox, tick: u64) -> Animal {
+        let (at, moving) = s.fox_position(f, tick);
         Animal {
             target: Target::Fox(f.id),
-            at: s.fox_position(f, tick).0,
+            at,
+            moving,
             hungry: f.energy < 30,
             trust: 0,
             friend: None,
@@ -190,6 +210,9 @@ impl Town {
                 .map(|f| Self::fox(s, f, tick))
                 .filter(|f| f.at.distance_squared(p) <= r * r),
         );
+        if s.pioneer_habitats() {
+            a.retain(|animal| animal.visible_to(s, p, tick));
+        }
         a.sort_unstable_by_key(|x| x.target);
         a
     }
@@ -211,6 +234,8 @@ impl Town {
     pub(super) fn before_hunt(&mut self, eco: &mut Ecology, tick: u64, players: &[Player]) {
         // Removals precede grazing. No pending bite or mixed arrival can
         // refer to a slot compacted by either kind of hunter.
+        // Reset before either kind of hunter can record the first kill.
+        eco.hunter_dawn(tick);
         let mut signals = vec![];
         self.finish_contacts(&mut eco.state, tick, players, true, &mut signals);
         let people = self.people(players);

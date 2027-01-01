@@ -223,9 +223,81 @@ fn pioneers_harvest_build_and_move_in_without_a_controller() {
             "{goal}"
         );
     }
-    for k in ["offer", "flee", "drive", "chase"] {
-        assert!(c["interactions"][k].as_u64().is_some_and(|n| n > 0), "{k}");
+    // Dense legacy islands routinely forced predators into the settlement.
+    // Sparse habitats allow several days without a chase or intervention.
+    // Exact chase/drive mechanics are exercised with animals in reach.
+    assert!(c["interactions"]["offer"].as_u64().is_some_and(|n| n > 0));
+    let blocks = &c["habitats"];
+    assert!(
+        blocks["emptyPreyBlocks"].as_u64().unwrap() > blocks["wildBlocks"].as_u64().unwrap() / 2
+    );
+    let atlas = w.town_atlas(true).unwrap();
+    for (key, total) in [("rabbit", "rabbits"), ("vole", "voles"), ("fox", "foxes")] {
+        assert_eq!(
+            atlas["dots"][key].as_array().unwrap().len() as u64,
+            c[total]
+        );
     }
+}
+
+#[test]
+fn a_human_catch_at_dawn_survives_restart_after_fox_extinction() {
+    let mut data = json!(open().save());
+    let eco = &mut data["game"]["state"]["ecology"];
+    eco["foxes"] = json!([]);
+    eco["hunterClock"] = json!([]);
+    let mut w = World::open(
+        NAME,
+        "town",
+        128,
+        Some(serde_json::from_value(data).unwrap()),
+    )
+    .unwrap();
+    w.advance_empty(CYCLE).unwrap();
+    let (id, _) = w.connect(None).unwrap();
+    let Scene::Landscape(l) = &mut w.scene else {
+        unreachable!()
+    };
+    let t = l.town.as_mut().unwrap();
+    let s = &l.eco.state;
+    let (point, target) = t
+        .wildlife
+        .atlas_points()
+        .find_map(|(p, _)| {
+            (!behavior::danger_at(s, p)).then(|| {
+                t.sight(s, CYCLE, p, 1.)
+                    .into_iter()
+                    .find(|a| Hunt.accepts(a.target))
+                    .map(|a| (p, a.target))
+            })?
+        })
+        .unwrap();
+    w.players[0].x = point.x;
+    w.players[0].y = point.y;
+    // Set up the final instant of the action so the quarry is still there.
+    let start = CYCLE + 1 - Hunt.duration().unwrap();
+    assert_eq!(
+        t.start_visitor_contact(s, start, &id, point, Hunt, target),
+        "started"
+    );
+    w.step().unwrap();
+    let tally = w.ecology().unwrap().events;
+    assert_eq!(tally.kills + tally.vole_kills, 1);
+    let snap = w.save();
+    let back = World::open(NAME, "town", 128, Some(snap.clone())).unwrap();
+    assert!(back.ecology().unwrap().foxes.is_empty());
+    assert_eq!(back.ecology().unwrap().events, tally);
+    let mut forged = json!(snap);
+    forged["game"]["state"]["settlement"]["contacts"]["recent"] = json!([]);
+    assert!(
+        World::open(
+            NAME,
+            "town",
+            128,
+            Some(serde_json::from_value(forged).unwrap())
+        )
+        .is_err()
+    );
 }
 
 #[test]

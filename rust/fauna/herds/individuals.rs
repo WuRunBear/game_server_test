@@ -30,6 +30,7 @@ use std::collections::{BTreeSet, HashMap};
 mod condition;
 mod contacts;
 mod demography;
+mod range;
 use super::Breeding;
 use condition::Condition;
 use demography::{Death, Demography};
@@ -548,11 +549,22 @@ impl Grazer {
                 return;
             }
         }
-        if danger
-            || hungry
-            || company_goal.is_some() && self.wants_meeting(s.day * CYCLE + phase, mood, strategy)
-            || roll % 100 < u32::from(mood.curiosity) / 3
+        let meeting = company_goal.is_some() && self.wants_meeting(now, mood, strategy);
+        if s.pioneer_habitats()
+            && (danger || !hungry && !meeting)
+            && let Some(goal) = self.resting_area(s, mood, danger, risk)
         {
+            self.goal = (at != goal).then_some(goal);
+            self.activity = if danger {
+                Activity::Fleeing
+            } else if self.goal.is_some() {
+                Activity::Roaming
+            } else {
+                Activity::Resting
+            };
+            return;
+        }
+        if danger || hungry || meeting || roll % 100 < u32::from(mood.curiosity) / 3 {
             // In the absence of forage, search beyond the current view.
             self.goal = if danger {
                 refuge(s, at, roll, |p| !risk(p))
@@ -751,6 +763,17 @@ impl Wildlife {
             .filter(move |a| a.kind == kind && at.distance_squared(a.position) <= radius * radius)
     }
 
+    // Smell supplies a search direction, never a target ID or meal estimate.
+    pub(in crate::fauna) fn scent_sources(
+        &self,
+        s: &EcologySave,
+        at: Point,
+        radius: f64,
+        kind: Kind,
+    ) -> impl Iterator<Item = Point> {
+        self.neighbours(s, at, radius, kind).map(|a| a.position)
+    }
+
     pub(in crate::fauna) fn prey_in_sight(
         &self,
         s: &EcologySave,
@@ -759,6 +782,14 @@ impl Wildlife {
         kind: Kind,
     ) -> impl Iterator<Item = (u64, Point, Body)> {
         self.neighbours(s, at, radius, kind)
+            .filter(move |a| {
+                if !s.pioneer_habitats() || within_reach(at, a.position) {
+                    return true;
+                }
+                let shade = f64::from(crate::fauna::cover(s, a.position)) / 100.;
+                let loss = if a.goal.is_some() { 0.25 } else { 0.5 };
+                at.distance_squared(a.position) <= (radius * (1. - shade * loss)).powi(2)
+            })
             .map(|a| (a.id, a.position, a.body))
     }
 
@@ -1230,6 +1261,11 @@ impl Wildlife {
             ) {
                 return reason;
             }
+            // Food within reach of an adult is not necessarily cover at
+            // the newborn's position. Check before charging either parent.
+            if s.pioneer_habitats() && crate::fauna::cover(s, position) < range::MIN_COVER {
+                return Breeding::Habitat;
+            }
             mate.map(|(_, id)| id)
         } else {
             if let Some(reason) =
@@ -1686,10 +1722,20 @@ impl Wildlife {
         s: &EcologySave,
         fauna: &Fauna,
     ) -> Vec<Value> {
+        self.entities_where(nearby, s, fauna, |_| true)
+    }
+
+    pub(crate) fn entities_where(
+        &self,
+        nearby: impl Fn(f64, f64) -> bool,
+        s: &EcologySave,
+        fauna: &Fauna,
+        spotted: impl Fn(crate::contact::Target) -> bool,
+    ) -> Vec<Value> {
         self.animals
             .iter()
             .enumerate()
-            .filter(|(_, a)| nearby(a.position.x, a.position.y))
+            .filter(|(_, a)| nearby(a.position.x, a.position.y) && spotted(a.target()))
             .map(|(k, a)| {
                 let kind = match a.kind {
                     Kind::Rabbit => "rabbit",

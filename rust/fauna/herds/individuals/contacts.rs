@@ -5,7 +5,7 @@ use crate::contact::{Animal, Keeper, Person, Signal, Target};
 use std::collections::BTreeMap;
 
 impl Grazer {
-    fn target(&self) -> Target {
+    pub(super) fn target(&self) -> Target {
         match self.kind {
             Kind::Rabbit => Target::Rabbit(self.id),
             Kind::Vole => Target::Vole(self.id),
@@ -24,6 +24,7 @@ impl Grazer {
         Animal {
             target: self.target(),
             at: self.position,
+            moving: self.goal.is_some(),
             hungry: self.receptive(),
             trust: self.bond.as_ref().map_or(0, |b| b.trust(tick)),
             friend: self.bond.as_ref().and_then(|b| b.friend(tick)),
@@ -84,6 +85,9 @@ impl Wildlife {
         };
         let k = *self.schedule.slots.get(&id)?;
         (self.animals[k].target() == target).then_some(k)
+    }
+    pub(crate) fn observed_body(&self, target: Target) -> Option<Body> {
+        Some(self.animals[self.target_slot(target)?].body)
     }
     pub(crate) fn contact(&self, target: Target, tick: u64) -> Option<Animal> {
         Some(self.animals[self.target_slot(target)?].contact(tick))

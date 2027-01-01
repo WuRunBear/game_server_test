@@ -7,6 +7,7 @@ mod condition;
 mod contacts;
 mod demography;
 mod raincover;
+mod range;
 
 const PATCH: usize = 36;
 fn spatial(s: &mut EcologySave, w: &mut Wildlife) {

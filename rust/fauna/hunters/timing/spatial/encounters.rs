@@ -56,7 +56,7 @@ impl Ecology {
         mut take: impl FnMut(&mut EcologySave, u64) -> Option<Body>,
         out: &mut Vec<Signal>,
     ) {
-        self.hunter_dawn(tick);
+        // Town::before_hunt has opened the day before resolving human hunts.
         let town = Neighbours {
             people,
             flock,

@@ -151,6 +151,7 @@ fn shooing_breaks_trust_and_a_fox_interrupts_a_meal_before_consumption() {
         hungry: true,
         trust: 0,
         friend: None,
+        moving: false,
         poultry: false,
     };
     let mut events = vec![];

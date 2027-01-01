@@ -89,6 +89,7 @@ impl Stock {
             .map(|a| Contact {
                 target: Target::Livestock(a.id),
                 at: a.motion.position,
+                moving: a.motion.goal.is_some(),
                 hungry: a.receptive(),
                 trust: a.bond.trust(tick),
                 friend: a.bond.friend(tick),

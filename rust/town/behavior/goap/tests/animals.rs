@@ -105,6 +105,7 @@ fn fodder_can_be_gathered_but_a_disappeared_recipient_cannot_be_replaced() {
         hungry: true,
         trust: 0,
         friend: None,
+        moving: false,
         poultry: false,
     });
     let mut ops = vec![op];

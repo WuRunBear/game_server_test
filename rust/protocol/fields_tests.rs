@@ -1,6 +1,59 @@
 use super::*;
 
 #[test]
+fn losing_sight_of_wildlife_removes_the_row_even_within_the_map_radius() {
+    let name = "town-pioneers";
+    let mut world = World::open(name, "town", 128, None).unwrap();
+    let (player, key) = world.connect(None).unwrap();
+    let atlas = world.town_atlas(true).unwrap();
+    let rabbit = &atlas["dots"]["rabbit"][0];
+    let x = rabbit[0].as_f64().unwrap();
+    let y = rabbit[1].as_f64().unwrap();
+    let away = if x < 6400. { x + 350. } else { x - 350. };
+    // Hold the animal and daylight fixed and change only the viewer's position.
+    let mut save = serde_json::to_value(world.save()).unwrap();
+    let mut rows = |at: f64| {
+        save["players"][0]["x"] = json!(at);
+        save["players"][0]["y"] = json!(y);
+        let copy = serde_json::from_value(save.clone()).unwrap();
+        let mut town = World::open(name, "town", 128, Some(copy)).unwrap();
+        town.connect(Some(&key)).unwrap();
+        town.project(&player).unwrap().0["entities"].take()
+    };
+    let near = rows(x);
+    let far = rows(away);
+    let id = &near
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| {
+            e["kind"] == "rabbit"
+                && e["x"].as_f64().unwrap().round() == x
+                && e["y"].as_f64().unwrap().round() == y
+        })
+        .unwrap()["id"];
+    assert!(
+        world.observe_town(away, y).unwrap()["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == *id)
+    );
+    for mode in [SyncMode::Fields, SyncMode::Delta] {
+        let lost = changes(&near, &far, mode).unwrap();
+        assert!(lost["remove"].as_array().unwrap().contains(id));
+        let found = changes(&far, &near, mode).unwrap();
+        assert!(
+            found["upsert"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"] == *id && r["x"].is_number())
+        );
+    }
+}
+
+#[test]
 fn browser_and_godot_contract_matches_the_encoder() {
     let contract: Value =
         serde_json::from_str(include_str!("../../sdk/godot/contract.json")).unwrap();

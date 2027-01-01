@@ -239,7 +239,7 @@ impl Ecology {
         self.town_hunters(tick, wildlife, false);
     }
 
-    fn hunter_dawn(&mut self, tick: u64) {
+    pub(crate) fn hunter_dawn(&mut self, tick: u64) {
         if tick % CYCLE == 1 {
             self.state.begin_day();
             self.fauna.pack.stats = FoxStats::default();

@@ -59,6 +59,10 @@ pub struct Events {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EcologySave {
+    // Derived from the owning town on creation and restore. Never trusted
+    // from the wire or serialized separately from the town's founding mode.
+    #[serde(skip)]
+    pub(crate) pioneer: bool,
     pub version: u8,
     pub seed: u32,
     pub cols: usize,
@@ -101,6 +105,10 @@ pub struct Ecology {
 }
 
 impl EcologySave {
+    pub(crate) fn pioneer_habitats(&self) -> bool {
+        self.pioneer
+    }
+
     // Day-end reports see the completed interval. Start a new event tally
     // only on the next tick, keeping weather from the most recent dawn.
     pub(crate) fn begin_day(&mut self) {
@@ -141,6 +149,7 @@ impl EcologySave {
         day: u64,
         t: &Terrain,
         initial: &[[u8; 5]],
+        human_hunts: u32,
     ) -> Result<(), String> {
         let n = cols * cols;
         if !matches!(self.version, 8..=10)
@@ -192,7 +201,9 @@ impl EcologySave {
             || e.vole_kills > e.vole_deaths
             || e.kills + e.vole_kills
                 > if live {
-                    (count + e.fox_deaths) * 16
+                    // Town residents and visitors can also remove prey.
+                    // Their successes are logged separately from fox activity.
+                    ((count + e.fox_deaths) * 16).saturating_add(human_hunts)
                 } else {
                     size.min(count - e.fox_births + e.fox_deaths)
                 }
@@ -253,11 +264,27 @@ impl Ecology {
         day: u64,
         saved: Option<EcologySave>,
     ) -> Result<Self, String> {
-        Self::initialize(seed, cols, day, saved, false)
+        Self::initialize(seed, cols, day, saved, false, 0)
     }
 
     pub(crate) fn new_pioneer_island(seed: u32, cols: usize) -> Result<Self, String> {
-        Self::initialize(seed, cols, 0, None, true)
+        Self::initialize(seed, cols, 0, None, true, 0)
+    }
+
+    pub(crate) fn restore_town(
+        seed: u32,
+        tick: u64,
+        saved: EcologySave,
+        human_hunts: u32,
+    ) -> Result<Self, String> {
+        Self::initialize(
+            seed,
+            saved.cols,
+            tick / CYCLE,
+            Some(saved),
+            false,
+            human_hunts,
+        )
     }
 
     fn initialize(
@@ -266,6 +293,7 @@ impl Ecology {
         day: u64,
         saved: Option<EcologySave>,
         habitats: bool,
+        human_hunts: u32,
     ) -> Result<Self, String> {
         if !(8..=128).contains(&cols) || day > MAX_SAFE / CYCLE {
             return Err("invalid map size or day".into());
@@ -274,7 +302,7 @@ impl Ecology {
         let terrain = Terrain::new(&cells, cols);
         let n = cells.len();
         let state = if let Some(s) = saved {
-            s.validate(seed, cols, day, &terrain, &cells)?;
+            s.validate(seed, cols, day, &terrain, &cells, human_hunts)?;
             s
         } else {
             if day != 0 {
@@ -282,6 +310,7 @@ impl Ecology {
             }
             let mut s = EcologySave {
                 version: 8,
+                pioneer: habitats,
                 seed,
                 cols,
                 day,
@@ -305,7 +334,7 @@ impl Ecology {
                 fine: None,
             };
             terrain.found(&mut s);
-            fauna::founders(&mut s, &terrain, habitats);
+            fauna::founders(&mut s, &terrain);
             s
         };
         let fauna = Fauna::new(&state, &terrain);

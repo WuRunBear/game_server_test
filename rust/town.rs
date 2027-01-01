@@ -265,9 +265,15 @@ impl TownSave {
             self.version,
             self.settlement.stores.enabled(SupplyPolicy::Adaptive),
         )?;
-        let mut eco = Ecology::open(seed, self.cols(), tick / CYCLE, Some(self.ecology))?;
+        let hunts = self
+            .settlement
+            .contacts
+            .as_ref()
+            .map_or(0, |log| log.hunt_bound(tick));
+        let mut eco = Ecology::restore_town(seed, tick, self.ecology, hunts)?;
         eco.enable_life(true, tick % CYCLE)?;
         let mut t = self.settlement;
+        eco.state.pioneer = t.stores.scattered();
         let s = &eco.state;
         if (self.version >= 18) != t.stores.scattered()
             || !t.stores.valid_landings(s)
@@ -528,7 +534,8 @@ impl Town {
             fox_routes: None,
         }
     }
-    pub(crate) fn save(&self, ecology: EcologySave) -> TownSave {
+    pub(crate) fn save(&self, mut ecology: EcologySave) -> TownSave {
+        ecology.pioneer = false;
         TownSave {
             version: if self.stores.scattered() { 27 } else { 17 },
             ecology,

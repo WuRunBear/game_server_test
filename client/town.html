@@ -441,6 +441,9 @@ dialog span{font-size:13px;color:#c5d7c9}
 .joined #groundBar{display:flex}
 #groundBar select{font-size:13px;background:white;padding:4px 8px;color:#1f5546;border-radius:6px;border:1px solid #bfd1c0}
 #groundBar i{display:inline-block;vertical-align:middle;border-radius:4px;margin-inline:5px;width:54px;height:8px}
+#biomeKey:not([hidden]){display:flex;flex-wrap:wrap;gap:4px 10px}
+#biomeKey i{height:10px;width:10px;border-radius:2px;margin:0 4px 2px 0;box-shadow:inset 0 0 0 1px #12382224}
+#sight{color:#265b49}
 #probe{margin-left:auto;font-variant-numeric:tabular-nums}
 #probe.danger{font-weight:bold;color:#a23e1d}
 #breath{position:absolute;top:10px;left:50%;transform:translateX(-50%);pointer-events:none;z-index:4;background:#0b3f57ed;border-radius:8px;border:1px solid #9adae8;color:white;padding:7px 12px;max-width:96%;width:max-content;font-size:13px;font-weight:bold}
@@ -723,10 +726,12 @@ body.wide-map article #map~*{display:none!important}
       </div>
       <div id="groundBar">
         <select id="surfaceMode" aria-label="地表图层">
-          <option value="natural">自然地表</option><option value="minerals">土壤养分</option>
+          <option value="natural">自然地表</option><option value="biome">生境分布</option>
+          <option value="minerals">土壤养分</option>
           <option value="water">土壤水分</option><option value="depth">积水深度</option>
         </select>
-        <span><span id="low"></span><i id="ramp"></i><span id="high"></span></span>
+        <span id="rampKey"><span id="low"></span><i id="ramp"></i><span id="high"></span></span>
+        <span id="biomeKey" hidden title="根据当前水深、树冠、地势、草量和水分归类，环境变化时分布也会改变"></span>
         <span id="probe"></span>
       </div>
       <div id="clock" title="今日进度"><div id="elapsed" style="width:0%"></div></div>
@@ -810,6 +815,7 @@ body.wide-map article #map~*{display:none!important}
         <span id="rootKey" class="root-key" hidden>
           <span><i class="sprig grass"></i>草</span><span><i class="sprig tree"></i>树</span><span><i class="sprig fungus"></i>真菌</span>
         </span>
+        <span id="sight" hidden></span>
       </div>
     </article>
     <aside>
@@ -1609,8 +1615,10 @@ function enterTown(mode) {
       live.atlasAvailable=m.atlasAvailable===true;
       document.body.classList.add('joined');
       showLog();
-      $('openHistory').disabled=port!==demoPort || !['http:','https:'].includes(location.protocol);
-      $('openHistory').title=$('openHistory').disabled?'请从 play-town 试玩服务进入同一世界。':'按天回看地图、事件与居民生平';
+      // The public daily archive has an unrestricted observer's map.
+      const limited=!watching && live.snapshot.game.state.wildlifeSight!=null;
+      $('openHistory').disabled=limited || port!==demoPort || !['http:','https:'].includes(location.protocol);
+      $('openHistory').title=limited?'请使用观察者模式回看全岛历史':$('openHistory').disabled?'请从 play-town 试玩服务进入同一世界。':'按天回看地图、事件与居民生平';
       text('connection',(watching?'只读观察 · ':'已连接 · ')+worldId);
       text('connect',watching?'退出观察':'离开小镇');
     }
@@ -2081,9 +2089,36 @@ const layersKey={
   water:['#c8a768','#3899bb','干燥','湿润'],
   depth:['#c4bc83','#163f79','陆地','深水']
 };
+// A legend for current observations, not permanent species territories.
+// Use identical thresholds on the survey and the detailed map. The survey
+// has one depth per catchment, while nearby banks use sampled water levels.
+const biomes={
+  林地:[35,94,74],林缘:[87,145,84],草地:[186,199,105],湿草地:[99,190,159],
+  高地:[163,142,130],疏草地:[220,188,126],浅水:[104,190,222],深水:[42,93,145],火场:[221,83,46]
+};
+for(const [name,color] of Object.entries(biomes)){
+  const label=make('span',''), swatch=make('i','');
+  swatch.style.background='rgb('+color.join(',')+')';
+  label.append(swatch,name);
+  $('biomeKey').append(label);
+}
+function biome(land,depth=land.surface){
+  if(!land.elevation || depth>snapshot.game.state.deepAbove)return '深水';
+  if(depth>=5)return '浅水';
+  if(land.burnAge===1)return '火场';
+  if(land.canopy>=50)return '林地';
+  if(land.elevation>=76)return '高地';
+  if(land.grass<12)return '疏草地';
+  if(land.moisture>=50)return '湿草地';
+  return land.canopy>=20?'林缘':'草地';
+}
 let cursor;
 function layerLegend() {
-  const [a,b,low,high]=layersKey[$('surfaceMode').value];
+  const mode=$('surfaceMode').value;
+  $('biomeKey').hidden=mode!=='biome';
+  $('rampKey').hidden=mode==='biome';
+  if(mode==='biome')return;
+  const [a,b,low,high]=layersKey[mode];
   $('ramp').style.background='linear-gradient(90deg,'+a+','+b+')';
   text('low',low);
   text('high',high);
@@ -2120,9 +2155,10 @@ function readGround() {
     water:personal.soilWater,sea:personal.terrain==='sea',burning:personal.burning};
   const deep=g && g.depth>snapshot.game.state.deepAbove;
   const distantCell=!g && surveyCell(p.x,p.y);
+  const local=g && habitats.get(habitatAt(p));
   const coarse=distantCell?(!distantCell.elevation?'海面':distantCell.depth==null?'地形概览 · 高程 '+distantCell.elevation:
-    '区域概览 · 积水 '+distantCell.depth+' · 养分 '+distantCell.minerals+' · 土壤水 '+distantCell.water):'观测范围外';
-  const info=g?[g.burning?'火场':waterLevel(g.depth),g.depth?'水深 '+g.depth:null,
+    biome(distantCell,distantCell.depth)+'概览 · 积水 '+distantCell.depth+' · 养分 '+distantCell.minerals+' · 土壤水 '+distantCell.moisture):'观测范围外';
+  const info=g?[g.sea?'海面':local?biome(local,g.depth):g.burning?'火场':waterLevel(g.depth),g.depth?'水深 '+g.depth:null,
     cursor && rainAt(p)!=null && rainText(rainAt(p)),
     !g.sea && '养分 '+g.minerals,!g.sea && '土壤水 '+g.water,deep && !observer && '有溺水风险'].filter(Boolean).join(' · '):coarse;
   text('probe',(cursor?'指向':observer?'镜头':'脚下')+' ('+coords(p)+')　'+info);
@@ -2305,10 +2341,14 @@ function paintDots(a){
   const g=canvas.getContext('2d');
   for(const [kind,color] of Object.entries(dotColors)){
     const small=kind==='rabbit' || kind==='vole';
-    const size=kind==='resident'?4:small?(scale<.13?1:2):scale<.13?2:3;
-    g.globalAlpha=small ? .8 : 1;
+    const points=a.dots[kind]||[];
+    // Keep sparse populations readable on an island-wide view without
+    // merging individuals or blanketing densely populated older archives.
+    const spacing=a.cols*100*scale/Math.sqrt(Math.max(1,points.length));
+    const size=kind==='resident'?4:small?Math.max(1,Math.min(3,Math.round(spacing/14))):scale<.13?2:3;
+    g.globalAlpha=size===1 ? .8 : 1;
     g.fillStyle=color;
-    for(const [x,y] of a.dots[kind]||[]){
+    for(const [x,y] of points){
       const px=x*scale-left,py=y*scale-top;
       if(px<0 || py<0 || px>2*w || py>2*h)continue;
       // Nearby sprites follow the more frequent detailed view.
@@ -2324,7 +2364,7 @@ function surveyCell(x,y) {
   const elevation=parseInt(a.elevation.slice(2*i,2*i+2),16);
   if(!a.ground)return {elevation};
   const value=offset=>parseInt(a.ground.slice(12*i+offset,12*i+offset+2),16);
-  return {elevation,water:value(0),depth:value(4),minerals:value(8),rain:value(10)};
+  return {elevation,moisture:value(0),grass:value(2),depth:value(4),canopy:value(6),minerals:value(8),rain:value(10)};
 }
 function paintSurvey(){
   const a=currentAtlas(),mode=$('surfaceMode').value;
@@ -2334,7 +2374,7 @@ function paintSurvey(){
   const hint=$('mapHint');
   surveyMap.hidden=!distant() || !a || a.cols!==cols;
   hint.hidden=!distant() || !availableMap();
-  const points=a?.dots && mode==='natural' && !$('summary').checked;
+  const points=!!observer && !!a?.dots && (mode==='natural' || mode==='biome') && !$('summary').checked;
   paintDots(!surveyMap.hidden && points?a:null);
   if(surveyMap.hidden){
     if(!hint.hidden)text('mapHint','正在载入全图…');
@@ -2343,7 +2383,7 @@ function paintSurvey(){
   }
   if(surveyKey===key && surveyData===a)return;
   surveyKey=key;surveyData=a;
-  const label=observer?(wholeMap?'全图 · 点地图放大':'远处为概览 · 放大看个体'):'远处仅显示地形';
+  const label=observer?(wholeMap?'全图 · 点地图放大':'远处为概览 · 放大看个体'):'远处仅显示高程';
   if(hint.dataset.label!==label+points){
     hint.dataset.label=label+points;
     hint.textContent=label;
@@ -2366,7 +2406,9 @@ function paintSurvey(){
       const moisture=field(0),lush=Math.min(1,field(2)/74),d=h?Math.min(40,field(4)):40;
       const dry=Math.max(0,40-moisture)/40, forest=Math.min(1,field(6)/65);
       surveyRain ||= field(10)>0;
-      if(h && mode==='minerals'){
+      if(mode==='biome'){
+        color=biomes[biome({elevation:h,moisture,grass:field(2),canopy:field(6)},d)];
+      }else if(h && mode==='minerals'){
         const w=Math.min(1,field(8)/10);
         color=[161+w*6,116+w*115,81+w*40];
       }else if(h && mode==='water'){
@@ -2490,7 +2532,7 @@ function paintGround(surroundings,sites) {
     const tone=[133-76*lush+35*dry-29*forest,152-12*lush-24*dry-35*forest,84+6*lush+rock-12*dry-10*forest];
     if(palette)for(let j=0;j<3;j++)tone[j]+=palette.tone[j];
     tones.set(i,tone);
-    inputs.set(i,[tone,p.ground?.depth].join());
+    inputs.set(i,[tone,p.ground?.depth,mode==='biome' && biome(p,0)].join());
   }
   const patch=soil.createImageData(unit,unit),pixels=patch.data;
   const offsets=[0,-1,1,-cols,cols,-cols-1,-cols+1,cols-1,cols+1];
@@ -2513,7 +2555,10 @@ function paintGround(surroundings,sites) {
       const local=localGround((x+a+1)*100/unit,(y+b+1)*100/unit);
       const depth=local?.depth??p.surface;
       let shade=roll(10)-5+(roll(28)===0?-11:0), color=null;
-      if(heat && local && !local.sea){
+      if(mode==='biome'){
+        color=biomes[biome(p,depth)];
+        shade=0;
+      }else if(heat && local && !local.sea){
         const w=Math.min(1,mode==='minerals'?local.minerals/10:local.water/100);
         color=mode==='minerals'?[161+w*6,116+w*115,81+w*40]:[200-w*144,167-w*14,104+w*83];
         shade*=.4;
@@ -2530,7 +2575,7 @@ function paintGround(surroundings,sites) {
         // Consume one sample even on dry land so a spreading puddle won't
         // randomise the whole patch of grass.
         if(roll(31)===0 && depth>0)shade+=21;
-      }else if(depth>0 && !heat && roll(31)===0)shade+=21;
+      }else if(mode==='depth' && depth>0 && roll(31)===0)shade+=21;
       const start=(b*unit+a)*4;
       for(let k=0;k<3;k++){
         const base=(here[k]*(1-u)+h[k]*u)*(1-v)+(t[k]*(1-u)+c[k]*u)*v;
@@ -3621,7 +3666,7 @@ function surroundings(e) {
   if (!p) return '';
   const g=localGround(e.x,e.y);
   if(!g)return '';
-  const facts=[g.burning?'起火':waterLevel(g.depth),'水深 '+g.depth];
+  const facts=[g.sea?'海面':biome(p,g.depth),'水深 '+g.depth];
   if (!g.sea) facts.push('土壤水 '+g.water,'养分 '+g.minerals);
   const shoot=subjects.get(e.shootId);
   if (shoot) facts.push('距目标 '+Math.ceil(Math.hypot(e.x-shoot.x,e.y-shoot.y)),'剩余 '+shoot.biomass+' 点草');
@@ -3869,10 +3914,12 @@ function tile(cell, focus) {
   }
   el.classList.toggle('focus',land.id === focus);
   if (!map.classList.contains('summary')) return;
-  const foxes=cell.wild.filter(e=>e.kind==='fox').length;
+  const seen=kind=>cell.wild.filter(e=>e.kind===kind).length;
+  const local=snapshot.game.state.wildlifeSight!=null;
+  const rabbits=local?seen('rabbit'):land.rabbits,voles=local?seen('vole'):land.voles,foxes=seen('fox');
   const amounts=[site && siteLabel(site),site?.garden?.plots && '菜 '+site.garden.plots,
     cell.food.length && '食 '+cell.food.reduce((sum,e)=>sum+e.units,0),people.length && '人 '+people.length,
-    livestockLabel(stock),land.rabbits && '兔 '+land.rabbits,land.voles && '鼠 '+land.voles,foxes && '狐 '+foxes].filter(Boolean);
+    livestockLabel(stock),rabbits && '兔 '+rabbits,voles && '鼠 '+voles,foxes && '狐 '+foxes].filter(Boolean);
   const label=amounts.join('\n');
   if (el.textContent!==label) el.replaceChildren(...(label?[make('b',label,'tally')]:[]));
 }
@@ -3918,8 +3965,8 @@ function inspectPortions(items) {
 }
 function inspect(cell) {
   const {land,site,people,stock,wild} = cell || {people:[],stock:[],wild:[]};
-  text('terrain',land ? ['周边合计','草量 '+land.grass,'树冠 '+land.canopy,'平均土壤水 '+land.moisture,
-    people.length && '居民 '+people.length,livestockLabel(stock),land.burnAge===1 && '起火'].filter(Boolean).join(' · ') : '当前没有可查看的陆地。');
+  text('terrain',land ? [land.elevation?biome(land):'海面','草量 '+land.grass,'树冠 '+land.canopy,'平均土壤水 '+land.moisture,
+    people.length && '居民 '+people.length,livestockLabel(stock)].filter(Boolean).join(' · ') : '当前没有可查看的陆地。');
   text('stores',site?[siteLabel(site),siteDetails(site,'door')[0],site.market && siteDetails(site,'market')[0]].filter(Boolean).join(' · '):'');
   inspectPlot(land);
   inspectGarden(site);
@@ -4272,6 +4319,8 @@ function render(redraw = true) {
   dailySummary(state.daily,state.autonomy);
   barterSummary(state.barter);
   for (const id of ['season','residents','hungry','granary','rabbits','voles','foxes']) text(id,state[id]);
+  $('sight').hidden=!!observer || state.wildlifeSight==null;
+  if(!$('sight').hidden)text('sight','野生动物只显示已发现的个体。当前开阔地最远可见 '+state.wildlifeSight+'，草丛和树冠会遮挡视线。全岛历史可在观察者模式查看。');
   text('grainLabel',state.hasPlaza===false?'粮站存粮':'公粮');
   text('recenter',archives?.day!=null?'回看起点':state.hasPlaza===false?'回起点':'回镇中心');
   $('populationBox').title=(state.founders==null?'':'开局 '+state.founders+' 人 · ')+

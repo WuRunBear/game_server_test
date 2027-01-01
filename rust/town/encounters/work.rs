@@ -61,7 +61,7 @@ fn check(
     } else {
         action.reach()
     };
-    if pos.distance_squared(a.at) > reach.powi(2) {
+    if pos.distance_squared(a.at) > reach.powi(2) || !a.visible_to(s, pos, tick) {
         return Err(if finish { "escaped" } else { "too_far" });
     }
     if !land(s, pos.cell(s.cols)) || behavior::danger_at(s, pos) || behavior::danger_at(s, a.at) {

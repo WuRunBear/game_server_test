@@ -7,7 +7,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 
-// Public views have the same radius for players and independent observers.
+// Players and observers share the landscape radius. Hidden wildlife can be closer.
 pub const TOWN_RADIUS: f64 = 720.;
 fn extend(base: &mut Value, extra: Value) {
     if let Value::Object(fields) = extra {
@@ -119,6 +119,14 @@ impl World {
             "foxes":s.foxes.len(),"forested":s.canopy.iter().filter(|&&c|c>=terrain::FOREST).count(),"burning":e.burning,
             "litterMoved":e.moved,"litterToSea":e.to_sea});
         extend(&mut state, json!(s.events));
+        let sightings = land
+            .town
+            .as_ref()
+            .filter(|_| id.is_some() && s.pioneer_habitats())
+            .map(|town| town.sightings(s, observer, self.tick));
+        if let Some(sight) = &sightings {
+            state["wildlifeSight"] = json!(sight.range);
+        }
         let mut entities = vec![];
 
         for row in range(observer.y) {
@@ -126,7 +134,7 @@ impl World {
                 let i = row * cols + col;
                 let x = (col * 100 + 50) as f64;
                 let y = (row * 100 + 50) as f64;
-                let [elevation, moisture, grass, rabbits, surface] = s.cells[i];
+                let [elevation, moisture, grass, _, surface] = s.cells[i];
                 if (elevation == 0 && !s.spatial()) || !nearby(x, y) {
                     continue;
                 }
@@ -140,6 +148,12 @@ impl World {
                 };
                 let fox = e.fox_at[i].and_then(|k| {
                     let f = s.foxes[k];
+                    if sightings
+                        .as_ref()
+                        .is_some_and(|sight| !sight.sees_fox(f.id))
+                    {
+                        return None;
+                    }
                     if land.town.is_some() {
                         let (p, _) = s.fox_position(&f, self.tick);
                         if !nearby(p.x, p.y) {
@@ -148,14 +162,15 @@ impl World {
                     }
                     Some(json!({"id":f.id,"age":f.age,"energy":f.energy,"nutrients":f.nutrients}))
                 });
+                let seen = s.observed_grazers(i, sightings.as_ref());
                 let mut habitat = json!({"id":format!("h{i}"),"kind":"habitat","x":x,"y":y,
-                    "elevation":elevation,"moisture":moisture,"grass":grass,"rabbits":rabbits,
+                    "elevation":elevation,"moisture":moisture,"grass":grass,"rabbits":seen.rabbits,
                     "surface":surface,"groundCover":terrain::ground_cover(grass,s.litter[i]),
                     "suitability":terrain::suitability(s,&e.terrain,i),"fox":fox,
                     "canopy":s.canopy[i],"burnAge":s.burn_age[i],"nutrients":s.nutrients[i],
                     "litter":s.litter[i],"litterIn":e.incoming[i],"litterOut":s.litter_out[i],
-                    "drainTo":drain,"rabbitNutrients":s.rabbit_nutrients[i],"rabbitEnergy":s.rabbit_energy[i],
-                    "voles":s.voles[i],"voleNutrients":s.vole_nutrients[i],"voleEnergy":s.vole_energy[i]});
+                    "drainTo":drain,"rabbitNutrients":seen.rabbit_nutrients,"rabbitEnergy":seen.rabbit_energy,
+                    "voles":seen.voles,"voleNutrients":seen.vole_nutrients,"voleEnergy":seen.vole_energy});
                 if let Some(c) = &land.camp {
                     extend(&mut habitat, c.site(i))
                 }
@@ -189,7 +204,7 @@ impl World {
             state["soilSpacing"] = json!(crate::environment::SPACING);
             state["deepAbove"] = json!(crate::environment::DEEP);
             extend(&mut state, town.summary(s));
-            entities.extend(town.entities(nearby, e, self.tick));
+            entities.extend(town.entities(nearby, e, self.tick, sightings.as_ref()));
         }
         let public = snapshot(state, entities);
         let Some(id) = id else {

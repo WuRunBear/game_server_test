@@ -8,6 +8,7 @@ fn bird(at: Point) -> Animal {
         hungry: false,
         trust: 0,
         friend: None,
+        moving: false,
         poultry: true,
     }
 }

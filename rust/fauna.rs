@@ -19,6 +19,40 @@ pub(crate) use hunters::HunterClock;
 use hunters::Pack;
 pub(crate) use hunters::fox_affect;
 
+pub(crate) const COVER_RADIUS: f64 = 40.;
+
+/// Local concealment follows living vegetation, even across an index edge.
+/// A harvested tuft cannot hide an animal or shelter its young.
+pub(crate) fn cover(s: &EcologySave, p: crate::motion::Point) -> u8 {
+    use crate::{environment, rooted::Rooted, world::column};
+    let ground = environment::sample(s, p);
+    if ground.burning || ground.depth > environment::DEEP {
+        return 0;
+    }
+    let Some(life) = &s.rooted else {
+        let i = p.cell(s.cols);
+        return (s.cells[i][2] + s.canopy[i]).min(100);
+    };
+    let weight = |d: f64, n: u8| (1. - d / (COVER_RADIUS * COVER_RADIUS)).max(0.) * f64::from(n);
+    let grass = s
+        .reachable_grass(p, COVER_RADIUS)
+        .map(|(d, _, _, n)| weight(d, n))
+        .sum::<f64>();
+    let range = |v| column(v - COVER_RADIUS, s.cols)..=column(v + COVER_RADIUS, s.cols);
+    let mut trees = 0.;
+    for y in range(p.y) {
+        for x in range(p.x) {
+            let site = y * s.cols + x;
+            if s.burn_age[site] != 1 {
+                for (id, size) in life.trees(site) {
+                    trees += weight(p.distance_squared(Rooted::position(s, site, id)), size);
+                }
+            }
+        }
+    }
+    (3. * grass + 2. * trees).min(100.) as u8
+}
+
 fn exposure(s: &EcologySave, i: usize) -> u8 {
     if s.burn_age[i] == 1 {
         100
@@ -96,7 +130,11 @@ pub(crate) fn deposit(s: &mut EcologySave, i: usize, amount: u16) {
 }
 
 /// Only called for a new island. An empty population in a save stays extinct.
-pub fn founders(s: &mut EcologySave, t: &Terrain, habitats: bool) {
+pub fn founders(s: &mut EcologySave, t: &Terrain) {
+    if s.pioneer_habitats() {
+        habitat::arrange(s, t);
+        return;
+    }
     for &i in &t.land {
         let [_, moisture, grass, rabbits, _] = s.cells[i];
         s.rabbit_energy[i] = u16::from(rabbits) * 30;
@@ -110,9 +148,6 @@ pub fn founders(s: &mut EcologySave, t: &Terrain, habitats: bool) {
         }
     }
     hunters::founders(s, t);
-    if habitats {
-        habitat::arrange(s, t);
-    }
 }
 
 pub struct Fauna {

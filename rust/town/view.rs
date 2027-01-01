@@ -1,6 +1,7 @@
 use super::*;
 mod atlas;
 mod landings;
+mod sight;
 use serde_json::{Value, json};
 
 impl Town {
@@ -169,7 +170,7 @@ impl crate::World {
                 bins[mask] += 1;
             }
         }
-        row["habitats"] = json!({"wildBlocks": bins.iter().sum::<usize>(),
+        row["habitats"] = json!({"wildBlocks": bins.iter().sum::<usize>(), "emptyPreyBlocks":bins[0], "preyCaughtToday":s.events.kills+s.events.vole_kills,
             "rabbitBlocks": bins[1]+bins[3], "voleBlocks": bins[2]+bins[3], "mixedBlocks": bins[3]});
         row["largeGrass"] = json!(l.eco.state.rooted.as_ref()?.large_grass());
         row["minerals"] = json!(
@@ -248,6 +249,7 @@ impl Town {
         nearby: impl Fn(f64, f64) -> bool,
         eco: &Ecology,
         tick: u64,
+        sightings: Option<&sight::Sightings>,
     ) -> Vec<Value> {
         let s = &eco.state;
         let visible = |cell| {
@@ -258,10 +260,15 @@ impl Town {
             self.stock
                 .entities(&nearby, s, tick, &eco.fauna.bites, &self.stores.yards);
         result.extend(self.stores.portions.entities(&nearby, s.cols));
-        result.extend(self.wildlife.entities(&nearby, s, &eco.fauna));
+        result.extend(
+            self.wildlife
+                .entities_where(&nearby, s, &eco.fauna, |target| {
+                    sightings.is_none_or(|sight| sight.sees(target))
+                }),
+        );
         for fox in &s.foxes {
             let (p, moving) = s.fox_position(fox, tick);
-            if nearby(p.x, p.y) {
+            if nearby(p.x, p.y) && sightings.is_none_or(|sight| sight.sees_fox(fox.id)) {
                 result.push(json!({"kind":"fox","id":format!("fox-{}",fox.id),"cellId":format!("h{}",fox.cell),
                     "x":p.x,"y":p.y,"moving":moving,"activity":s.fox_activity(fox),"energy":fox.energy,"age":fox.age,
                     "exposure":s.fox_exposure(fox).view(),"working":s.fox_work(fox),
@@ -305,6 +312,9 @@ impl Town {
         }
         if let Some(log) = &self.contacts {
             log.annotate(&mut result, tick, &nearby);
+        }
+        if let Some(sight) = sightings {
+            sight.conceal_references(&mut result);
         }
         result.extend(self.construction_entities(s, tick, visible));
         if self.stores.scattered() || !visible(common(s.cols)) {

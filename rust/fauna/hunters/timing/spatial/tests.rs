@@ -45,6 +45,26 @@ fn meadow() -> (Ecology, Wildlife, Point) {
     (live, wildlife, at)
 }
 
+#[test]
+fn scent_guides_a_search_but_cannot_target_distant_prey() {
+    let (mut live, prey, at) = meadow();
+    let s = &mut live.state;
+    let from = at.steer(0., 1., 180.);
+    let toward = from.toward(at, 50.);
+    assert_eq!(FOX_PREDATION.food_signal(s, from, &prey)(toward), 0);
+    s.pioneer = true;
+    assert!(FOX_PREDATION.food_signal(s, from, &prey)(toward) > 0);
+    assert!(matches!(
+        FOX_PREDATION.pursue(s, from, 40, &prey),
+        Hunt::Search
+    ));
+    let far = at.steer(0., 1., 370.);
+    assert_eq!(
+        FOX_PREDATION.food_signal(s, far, &prey)(far.toward(at, 50.)),
+        0
+    );
+}
+
 fn schedule(live: &mut Ecology) -> &mut Schedule {
     &mut live.state.hunter_clock.as_mut().unwrap().0[0]
 }

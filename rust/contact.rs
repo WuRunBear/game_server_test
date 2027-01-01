@@ -120,6 +120,7 @@ pub(crate) struct Person {
 pub(crate) struct Animal {
     pub target: Target,
     pub at: Point,
+    pub moving: bool,
     pub hungry: bool,
     pub trust: u8,
     pub friend: Option<Keeper>,
