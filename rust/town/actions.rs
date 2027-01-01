@@ -4,6 +4,8 @@ use crate::food::SERVING;
 use crate::motion::Point;
 use serde_json::{Value, json};
 
+mod capacity;
+
 pub(super) const REACH: f64 = 25.;
 pub(super) const SITE_RADIUS: f64 = 55.;
 pub(super) const SIGHT: f64 = 220.;
@@ -525,15 +527,7 @@ impl Access {
         b: &Human,
         action: Action,
     ) -> Result<(), &'static str> {
-        if !b.alive() {
-            return Err(b.fatal());
-        }
-        if b.vital.age < 3 && !matches!(action, Eat | Rest | Shelter | Sleep | Pickup) {
-            return Err("too_young");
-        }
-        if self.tick < b.ready_at {
-            return Err("busy");
-        }
+        b.ready_for(action, self.tick)?;
         if !land(s, self.position.cell(self.cols)) {
             return Err("not_on_land");
         }
@@ -560,38 +554,35 @@ impl Access {
                 return Err("unsafe");
             }
         }
+        // A usable site must exist before asking if a load fits there.
+        // Construction checks its own site before the same physical checks.
         match action {
-            Eat if b.hunger == 0 => Err("full"),
+            a if a.construction() => return self.check_build(s, stores, b, a),
+            Clip if !stores.gardens.clip() => return Err("invalid_action"),
+            Take if self.depot(stores).is_none() && !(stores.scattered() && pantry.is_some()) => {
+                return Err("no_granary");
+            }
+            Sleep if !self.home.is_some_and(|i| self.at(i)) => return Err("not_home"),
+            _ => {}
+        }
+        b.check_effort(action)?;
+        match action {
             Eat if b.carrying == 0 && pantry.is_none_or(|(stock, _)| stock == 0) => Err("depleted"),
             LeaveFood | Pickup => self.check_portion(s, stores, b, action),
-            a if a.construction() => self.check_build(s, stores, b, a),
             a if a.preserving() => self.check_rack(s, stores, b, a),
             a if a.daily() => self.daily_check(s, stores, b, a),
             a if a.gardening() => {
                 self.check_farm(s, &stores.gardens, b, a, stores.enabled(SupplyPolicy::Beds))
             }
-            Clip if !stores.gardens.clip() => Err("invalid_action"),
-            Forage | Clip if b.stamina < 2 => Err("exhausted"),
-            Forage | Clip if b.rations || b.capacity - b.carrying < u16::from(SERVING.units) => {
-                Err("hands_full")
-            }
             Clip if s.clippable(self.position, REACH) < SERVING.units => Err("depleted"),
             Forage if s.grass_near(self.position, REACH) < SERVING.units => Err("depleted"),
-            Store | Feed if b.carrying == 0 => Err("empty_hands"),
-            Feed if b.rations => Err("not_fodder"),
             Feed if self.yard(stores).is_none() => Err("no_trough"),
             Feed if stores.yard(self.yard(stores).unwrap()).unwrap().feed >= CAP => {
                 Err("trough_full")
             }
             Store if pantry.is_none() => Err("no_pantry"),
             Store if pantry.is_some_and(|(n, cap)| n >= cap) => Err("pantry_full"),
-            Take if self.depot(stores).is_none() && !(stores.scattered() && pantry.is_some()) => {
-                Err("no_granary")
-            }
-            Take if b.carrying > 0 => Err("hands_full"),
             Take if pantry.is_none_or(|(stock, _)| stock == 0) => Err("depleted"),
-            Sleep if !self.home.is_some_and(|i| self.at(i)) => Err("not_home"),
-            Sleep if b.stamina >= 10 => Err("not_tired"),
             Shelter if !stores.enabled(SupplyPolicy::Weather) => Err("invalid_action"),
             Shelter if stores.roof(self.position).is_none() => Err("no_roof"),
             Rest if b.stamina >= 10
@@ -724,7 +715,7 @@ impl Access {
                         .unwrap();
                     (&mut yard.feed, CAP)
                 };
-                let amount = b.carrying.min(cap - *stock);
+                let amount = b.deposit(*stock, cap);
                 *stock += amount;
                 if action == Store {
                     self.transfer(stores, b, Store, amount);
@@ -733,7 +724,7 @@ impl Access {
             }
             Take => {
                 let stock = self.pantry_mut(stores);
-                b.carrying = b.capacity.min(*stock);
+                b.carrying = b.withdrawal(*stock);
                 *stock -= b.carrying;
                 self.transfer(stores, b, Take, b.carrying);
                 b.rations = true;
@@ -745,21 +736,21 @@ impl Access {
                 b.stamina = (b.stamina + 1).min(10);
             }
             Rest | Sleep => {
-                let mut gain = if action == Sleep { 8 } else { 3 };
+                let mut has_bed = false;
                 if action == Sleep
                     && let Some(y) = stores
                         .yards
                         .iter_mut()
                         .find(|y| Some(y.home) == self.home && y.bed > 0)
                 {
-                    gain = 10;
+                    has_bed = true;
                     b.vital.sick = b.vital.sick.saturating_sub(3);
                     y.bed -= 1;
                     if y.bed == 0 {
                         deposit(s, y.home, 3);
                     }
                 }
-                b.stamina = (b.stamina + if b.hunger >= 8 { 1 } else { gain }).min(10);
+                b.stamina += b.rest_gain(action, has_bed);
             }
             _ => unreachable!(),
         }

@@ -54,13 +54,169 @@ fn shortage(t: &mut Town, s: &mut EcologySave, old: usize) {
 fn moving(t: &Town, s: &EcologySave) -> Plan {
     let d = t.decision(s, 201, 0);
     let destination = d.safer_hut().expect("visible and safer");
-    solve(
-        &d,
-        &[offer(Settle, Some(travel::at(destination, s.cols)), 99)],
-        0,
-    )
-    .unwrap()
-    .with_household_load(&d)
+    let mut ops = vec![offer(Settle, Some(travel::at(destination, s.cols)), 99)];
+    d.pantry_options(&mut ops);
+    solve(&d, &ops, 0).unwrap()
+}
+
+#[test]
+fn carrying_provisions_must_outweigh_the_extra_work() {
+    let mut w = fresh();
+    let (t, s) = parts(&mut w);
+    let (old, new) = houses(t, s);
+    shortage(t, s, old);
+    let at = travel::at(new, s.cols);
+    let packed = moving(t, s);
+    let no_store = [offer(Take, None, 0), offer(Settle, Some(at), 99)];
+    let light = solve(&t.decision(s, 201, 0), &no_store, 0).unwrap();
+    assert_eq!(light.steps, [Go(at), Do(Settle)]);
+    assert_eq!(packed.cost, light.cost + 80);
+    let rating = |p: &Plan| p.assessment.unwrap().score(p.cost);
+    assert!(rating(&packed) > rating(&light));
+    // Still a legal deposit, but a well supplied household has little
+    // use for the load. A fixed packing script would miss that choice.
+    t.stores
+        .yards
+        .iter_mut()
+        .find(|y| y.home == new)
+        .unwrap()
+        .food = 7;
+    assert_eq!(moving(t, s), light);
+    t.stores
+        .yards
+        .iter_mut()
+        .find(|y| y.home == new)
+        .unwrap()
+        .food = 0;
+    // The expected benefit can also disappear at the source.
+    t.stores
+        .yards
+        .iter_mut()
+        .find(|y| y.home == old)
+        .unwrap()
+        .food = 8;
+    t.residents[1].kin.house = Some(old);
+    t.residents[1].motion = Motion::at(travel::at(old, s.cols));
+    assert_eq!(moving(t, s), light);
+    t.residents[1].kin.house = None;
+    assert_eq!(moving(t, s), packed);
+    assert_eq!(t.stores.yard(old).unwrap().food, 8);
+}
+
+#[test]
+fn a_public_surplus_can_supply_a_house_without_changing_address() {
+    let mut w = fresh();
+    let (t, s) = parts(&mut w);
+    let (old, _) = houses(t, s);
+    let depot = old - 1;
+    s.cells[depot][0] = 50;
+    s.cells[depot][4] = 0;
+    let at = travel::at(depot, s.cols);
+    let access = Access {
+        cols: s.cols,
+        actor: Some(0),
+        home: Some(old),
+        position: at,
+        tick: 140,
+    };
+    for k in 0..6 {
+        let mut worker = Human::new(10, 0);
+        worker.carrying = 2;
+        access.build(
+            &mut t.stores,
+            &mut worker,
+            if k == 0 { BuildDepot } else { Construct },
+        );
+    }
+    t.stores
+        .yards
+        .iter_mut()
+        .find(|y| y.home == old)
+        .unwrap()
+        .food = 0;
+    let mut donor = Human::new(12, 0);
+    donor.carrying = 12;
+    access.begin(s, &t.stores, &mut donor, Store).unwrap();
+    assert_eq!(
+        Access {
+            tick: 180,
+            ..access
+        }
+        .progress(s, &mut t.stores, &mut donor),
+        Some(true)
+    );
+    let r = &mut t.residents[0];
+    r.cell = depot;
+    r.motion = Motion::at(at);
+    let home = travel::at(old, s.cols);
+    let d = t.decision(s, 201, 0);
+    let mut ops = vec![offer(Store, Some(home), 75)];
+    assert!(solve(&d, &ops, 0).is_none());
+    d.pantry_options(&mut ops);
+    let plan = solve(&d, &ops, 0).unwrap();
+    assert_eq!(plan.goal, Goal::Stores);
+    assert_eq!(plan.steps, [Do(Take), Go(home), Do(Store)]);
+    assert!(plan.valid_steps(&t.residents[0], &t.stores, 23));
+    let mut cycle = vec![offer(Store, Some(at), 99)];
+    d.pantry_options(&mut cycle);
+    assert!(solve(&d, &cycle, 0).is_none());
+    t.start_plan(s, 0, 201, plan);
+    assert!(complete(t, s, Take, 241));
+    assert!(t.continue_plan(s, 0, 241));
+    let r = &mut t.residents[0];
+    while r.motion.goal.is_some() {
+        r.walk(s);
+    }
+    r.outlook.as_mut().unwrap().receipt(261, Walk, true);
+    assert!(t.continue_plan(s, 0, 262));
+    assert!(complete(t, s, Store, 302));
+    assert_eq!(t.stores.public_stock(depot), 4);
+    assert_eq!(t.stores.yard(old).unwrap().food, 8);
+    assert_eq!(t.residents[0].house(), Some(old));
+    assert_eq!(t.autonomy_summary()["housing"]["moves"], 0);
+}
+
+#[test]
+fn a_failed_receipt_changes_the_next_choice_but_not_the_rules() {
+    let mut w = fresh();
+    let (t, s) = parts(&mut w);
+    let (old, _) = houses(t, s);
+    let at = travel::at(old, s.cols);
+    let other = at.steer(1., 0., 30.);
+    let ops = [offer(Take, Some(at), 80), offer(Take, Some(other), 80)];
+    let choose = |town: &Town, env: &EcologySave, tick| {
+        solve(&town.decision(env, tick, 0), &ops, 0).unwrap()
+    };
+    let before = choose(t, s, 201);
+    assert_eq!(before.steps, [Do(Take)]);
+    t.start_plan(s, 0, 201, before);
+    t.stores
+        .yards
+        .iter_mut()
+        .find(|y| y.home == old)
+        .unwrap()
+        .food = 0;
+    assert!(!complete(t, s, Take, 241));
+    assert!(solve(&t.decision(s, 242, 0), &ops, 0).is_none());
+    t.stores
+        .yards
+        .iter_mut()
+        .find(|y| y.home == old)
+        .unwrap()
+        .food = 12;
+    let plan = choose(t, s, 242);
+    assert_eq!(plan.steps, [Go(other), Do(Take)]);
+    let alternative = solve(&t.decision(s, 242, 0), &ops[..1], 0).unwrap();
+    assert_eq!(alternative.assessment.unwrap().experience, -12);
+    assert_eq!(choose(t, s, 241 + CYCLE).steps, [Do(Take)]);
+    let mut copy: Town = serde_json::from_slice(&serde_json::to_vec(&*t).unwrap()).unwrap();
+    copy.restore_plans(23, 242).unwrap();
+    assert_eq!(choose(&copy, s, 242), plan);
+    assert!(copy.restore_plans(22, 242).is_err());
+    let mut corrupt = json!(copy.residents[0].outlook);
+    corrupt["experience"]["entries"][0]["tick"] = json!(400);
+    copy.residents[0].outlook = serde_json::from_value(corrupt).unwrap();
+    assert!(copy.restore_plans(23, 242).is_err());
 }
 
 fn complete(t: &mut Town, s: &mut EcologySave, action: Action, tick: u64) -> bool {
@@ -68,7 +224,10 @@ fn complete(t: &mut Town, s: &mut EcologySave, action: Action, tick: u64) -> boo
     let r = &mut t.residents[0];
     assert_eq!(r.body.working.unwrap().action, action);
     let ok = access.progress(s, &mut t.stores, &mut r.body).unwrap();
-    r.outlook.as_mut().unwrap().receipt(tick, action, ok);
+    r.outlook
+        .as_mut()
+        .unwrap()
+        .worked(tick, action, access.position, ok);
     if ok && action == Settle {
         t.after_build(0, action, access);
     }
@@ -101,7 +260,8 @@ fn food_and_household_rights_move_at_separate_times() {
     let saved = serde_json::to_vec(&*t).unwrap();
     let mut copy: Town = serde_json::from_slice(&saved).unwrap();
     assert!(copy.restore_plans(21, 242).is_err());
-    copy.restore_plans(22, 242).unwrap();
+    assert!(copy.restore_plans(22, 242).is_err());
+    copy.restore_plans(23, 242).unwrap();
     for town in [&mut *t, &mut copy] {
         let r = &mut town.residents[0];
         while r.motion.goal.is_some() {
@@ -114,7 +274,7 @@ fn food_and_household_rights_move_at_separate_times() {
         assert_eq!(town.residents[0].house(), Some(new));
         assert_eq!(town.stores.yard(new).unwrap().food, 0);
         assert!(town.continue_plan(s, 0, 342));
-        town.restore_plans(22, 342).unwrap();
+        town.restore_plans(23, 342).unwrap();
         assert!(complete(town, s, Store, 382));
         assert_eq!(town.stores.yard(new).unwrap().food, 8);
         assert_eq!(town.residents[0].body.carrying, 0);
@@ -132,7 +292,7 @@ fn food_and_household_rights_move_at_separate_times() {
     let mut data = json!(copy.residents[0].outlook);
     data["housing"]["last_move"]["to"] = json!(old);
     copy.residents[0].outlook = serde_json::from_value(data).unwrap();
-    assert!(copy.restore_plans(22, 382).is_err());
+    assert!(copy.restore_plans(23, 382).is_err());
 }
 
 #[test]
@@ -251,7 +411,7 @@ fn reaching_a_hut_before_deciding_still_counts_as_a_move() {
     assert_eq!(plan.goal, Goal::Relocate);
     assert_eq!(plan.steps, vec![Do(Settle), Do(Store)]);
     t.start_plan(s, 0, 201, plan);
-    t.restore_plans(22, 201).unwrap();
+    t.restore_plans(23, 201).unwrap();
     assert!(complete(t, s, Settle, 281));
     assert_eq!(t.residents[0].house(), Some(new));
     assert_eq!(t.stores.yard(old).unwrap().food, 12);
@@ -286,5 +446,5 @@ fn a_flat_flood_can_take_multiple_visible_legs_without_changing_house() {
     let mut corrupt = json!(r.outlook);
     corrupt["housing"]["refuge"]["x"] = json!(-1);
     r.outlook = serde_json::from_value(corrupt).unwrap();
-    assert!(t.restore_plans(22, 100).is_err());
+    assert!(t.restore_plans(23, 100).is_err());
 }

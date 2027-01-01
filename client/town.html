@@ -289,6 +289,10 @@ dialog span{font-size:13px;color:#c5d7c9}
 #goalSteps{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:5px 0;color:#b1dbcc}
 #goalSteps b{font-weight:500;color:#e3f3e9;background:#315f55;padding:2px 6px;border-radius:4px}
 #goalSteps b[aria-current=step]{background:#ffdf9d;color:#193e35}
+#goalAssessment:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;margin-top:5px;color:#c1dbd2;font-size:12px;font-variant-numeric:tabular-nums}
+#goalAssessment b{color:#ffdf9d}
+#goalAssessment span{white-space:nowrap}
+#goalAssessment #goalExperience{color:#b5eaf1}
 #goalHistory{margin-top:5px;padding-top:5px;border-top:1px solid #427167}
 #dailyTip{margin-bottom:8px}
 .needs:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-size:12px;margin:7px 0}
@@ -298,12 +302,14 @@ dialog span{font-size:13px;color:#c5d7c9}
 #subjectNeeds{--meter:#9be0e5}
 #outing,#myOuting,#strategySummary,#styleSummary{display:block;font-size:12px;overflow-wrap:anywhere}
 #subject #outing{color:#b5eaf1}
-#companions summary{color:#b5eaf1}
-#companions summary span{float:right;color:#ffdf9d}
-#companionList{max-height:244px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
-#companionList>div{font-size:13px;margin-top:6px;padding:7px 9px;border-radius:7px;background:#214e45;overflow-wrap:anywhere}
+#companions summary,#actionExperience summary{color:#b5eaf1}
+#companions summary span,#actionExperience summary span{float:right;color:#ffdf9d}
+#companionList,#experienceList{max-height:244px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#companionList>div,#experienceList>div{font-size:13px;margin-top:6px;padding:7px 9px;border-radius:7px;background:#214e45;overflow-wrap:anywhere}
+#experienceList span{float:right;color:#98f5d8}
+#experienceList .failed{color:#ffbd92}
 #companionList button{float:right;background:#315f55;color:#fff0bb;font-size:12px;padding:2px 7px}
-#companionList small,#companions>small{display:block;margin-top:4px;font-size:12px}
+#companionList small,#companions>small,#experienceList small{display:block;margin-top:4px;font-size:12px}
 #exposureNote{margin:8px 0;padding:7px 10px;background:#214f52;border-left:3px solid #89dbe9;border-radius:5px;font-size:13px;color:#cdf6fe}
 #exposureNote.urgent{background:#5b392f;border-color:#ffac82;color:#ffe0bf}
 #exposureNote small{display:block;color:inherit;font-size:12px;margin-top:2px}
@@ -839,6 +845,13 @@ body.wide-map article #map~*{display:none!important}
           <small id="goalPeer"></small>
           <div id="goalSteps" aria-label="预计行动顺序"></div>
           <small id="goalTime"></small>
+          <div id="goalAssessment" hidden aria-label="选定方案时的评分">
+            <b id="goalScore"></b>
+            <span id="goalBenefit" title="包括这份计划能同时满足的其他需求"></span>
+            <span id="goalTimeCost" title="计划耗时折算的分数"></span>
+            <span id="goalRisk" title="环境和路线的代价"></span>
+            <span id="goalExperience" title="依据本人过往经历调整的分数"></span>
+          </div>
           <small id="goalHistory"></small>
           <small id="goalTotals"></small>
         </div>
@@ -847,6 +860,10 @@ body.wide-map article #map~*{display:none!important}
         <button id="showLife" hidden>查看生平　→</button>
         <div class="needs" id="subjectNeeds" hidden></div>
         <small id="outing"></small>
+        <details id="actionExperience" hidden>
+          <summary>近期行动经验 <span id="experienceCount"></span></summary>
+          <div id="experienceList"></div>
+        </details>
         <details id="companions" hidden>
           <summary>记得的同伴 <span id="companionCount"></span></summary>
           <div id="companionList"></div>
@@ -2806,11 +2823,43 @@ function goalContext(e) {
     default:return '';
   }
 }
+function showAssessment(a) {
+  const box=$('goalAssessment');
+  box.hidden=!a || ![a.score,a.benefit,a.timeCost,a.risk,a.experience].every(Number.isInteger);
+  if(box.hidden)return;
+  text('goalScore','选定时评分 '+a.score);
+  text('goalBenefit','收益 '+signed(a.benefit));
+  text('goalTimeCost','耗时 '+signed(-a.timeCost));
+  text('goalRisk','风险 '+signed(-a.risk));
+  text('goalExperience','经验 '+signed(a.experience));
+}
+function showActionExperience(e) {
+  const records=e?.kind==='resident' && e.outlook?.experience;
+  const box=$('actionExperience'),list=$('experienceList');
+  box.hidden=!Array.isArray(records) || !records.length;
+  if(box.hidden)return;
+  text('experienceCount',records.length+' 条');
+  if(!box.open)return;
+  const key=JSON.stringify([e.id,records]);
+  if(list.dataset.key===key)return;
+  list.dataset.key=key;
+  list.replaceChildren(...[...records].sort((a,b)=>b.tick-a.tick).map(m=>{
+    const row=make('div','');
+    row.append(make('span',m.ok?'成功':'未成功',m.ok?'':'failed'),
+      make('b',workNames[m.action] || activities[m.action] || '行动'),
+      make('small',planStamp(m.tick)+' · 位置（'+coords(m)+'）'));
+    return row;
+  }));
+}
+$('actionExperience').ontoggle=()=>showActionExperience(subjects.get(pinned));
 function showOutlook(e) {
   const p=e.outlook;
   $('outlook').hidden=!p || e.kind!=='resident';
+  const active=!$('outlook').hidden && plannedGoal(e);
+  showActionExperience(e);
+  showAssessment(active && p.assessment);
   if($('outlook').hidden)return;
-  const active=plannedGoal(e),steps=active?p.steps:[];
+  const steps=active?p.steps:[];
   text('goalName',active?'打算'+active:e.exposure?.alive===false?'计划已停止':'暂无计划');
   text('goalUrgency',active?'紧迫度 '+p.urgency+'/100':'');
   text('goalContext',active?goalContext(e):'');

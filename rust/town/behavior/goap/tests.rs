@@ -29,6 +29,44 @@ fn grass(t: &Town, s: &EcologySave) -> Point {
 }
 
 #[test]
+fn request_missing_material_from_the_action_gate_instead_of_a_task_recipe() {
+    let mut w = fresh();
+    let (t, s) = parts(&mut w);
+    let at = grass(t, s);
+    let r = &mut t.residents[0];
+    r.motion = Motion::at(at);
+    r.cell = at.cell(s.cols);
+    r.body = Human::new(8, 2);
+    r.body.vital.sick = 5;
+    r.body.stamina = 0;
+    // Neither recovery nor gathering has any assigned reward here.
+    let choose = |t: &Town, action| {
+        let d = t.decision(s, 50, 0);
+        let mut ops = vec![offer(action, None, 95), offer(Rest, None, 0)];
+        d.sources(&mut ops);
+        solve(&d, &ops, 0)
+    };
+    for action in [Weave, Treat, Eat] {
+        let plan = choose(t, action).unwrap();
+        assert!(matches!(plan.steps.as_slice(),
+            [Step::Do(Rest),Step::Do(Clip | Forage),Step::Do(a)] if *a == action));
+    }
+    assert_eq!(t.residents[0].body.stamina, 0);
+    assert_eq!(t.residents[0].body.carrying, 0);
+    t.residents[0].body.carrying = 4;
+    t.residents[0].body.rations = true;
+    assert!(choose(t, Treat).is_none());
+    assert!(choose(t, Weave).is_none());
+    assert_eq!(choose(t, Eat).unwrap().steps, [Step::Do(Eat)]);
+    t.residents[0].body.rations = false;
+    assert_eq!(choose(t, Treat).unwrap().steps, [Step::Do(Treat)]);
+    assert_eq!(
+        choose(t, Weave).unwrap().steps,
+        [Step::Do(Rest), Step::Do(Weave)]
+    );
+}
+
+#[test]
 fn a_meal_can_need_three_actions_or_one_and_planning_spends_nothing() {
     let mut w = fresh();
     let (t, s) = parts(&mut w);
@@ -101,6 +139,7 @@ fn changing_course_at_a_flood_or_a_missed_meeting_preserves_real_costs() {
         steps: vec![Step::Go(to), Step::Do(Chat)],
         cost: 87,
         urgency: 88,
+        assessment: None,
         peer: Some(1),
     };
     t.residents[1].motion = Motion::at(to);

@@ -2,11 +2,9 @@
 //! the same amount beside the house and across a stream are different paths.
 use super::*;
 
+use effects::{Effect, Facts, effect};
 pub(super) fn preparation(a: Action) -> bool {
-    matches!(
-        a,
-        Rest | Sleep | Pickup | Harvest | Forage | Clip | TakeDry | Store
-    )
+    effect(a) != Effect::Finish
 }
 
 #[derive(Clone, Copy)]
@@ -17,74 +15,17 @@ pub(super) struct Opportunity {
     pub urgency: u8,
     pub peer: Option<usize>,
 }
-#[derive(Clone, Copy, PartialEq)]
-struct Facts {
-    at: Point,
-    load: u16,
-    rations: bool,
-    stamina: u8,
-    distance: f64,
-    rested: bool,
-    gathered: bool,
-    stored: bool,
-}
-impl Facts {
-    fn effect(mut self, d: &Decision<'_>, a: Action, at: Point) -> Option<Self> {
-        self.at = at;
-        match a {
-            Rest | Sleep if !self.rested => {
-                let gain = if d.r.body.hunger >= 8 {
-                    1
-                } else if a == Sleep {
-                    8
-                } else {
-                    3
-                };
-                self.stamina = (self.stamina + gain).min(10);
-                self.rested = true;
-            }
-            Store if !self.stored && !self.gathered => {
-                let (n, limit) = d.site(at).pantry(d.stores)?;
-                self.load = self.load.saturating_sub(limit - n);
-                self.rations &= self.load > 0;
-                self.stored = true;
-            }
-            Pickup | Harvest | Forage | Clip | TakeDry if !self.gathered && !self.stored => {
-                // Only predict the minimum usable yield. A later bite, theft
-                // or lost harvest must not turn the estimate into real stock.
-                let n = match a {
-                    Forage | Clip => {
-                        self.stamina = self.stamina.checked_sub(2)?;
-                        u16::from(crate::food::SERVING.units)
-                    }
-                    Harvest => {
-                        self.rations = true;
-                        self.stamina = self.stamina.saturating_sub(1);
-                        1
-                    }
-                    _ => {
-                        self.rations = true;
-                        1
-                    }
-                };
-                self.load = (self.load + n).min(d.r.body.capacity);
-                self.gathered = true;
-            }
-            _ => return None,
-        }
-        Some(self)
-    }
-}
 #[derive(Clone)]
 struct Node {
     state: Facts,
     steps: Vec<Step>,
     elapsed: u64,
     penalty: i32,
+    experience: i32,
 }
 impl Node {
     fn price(&self) -> i32 {
-        self.elapsed as i32 / 9 + self.penalty
+        (self.elapsed / 9) as i32 + self.penalty - self.experience
     }
     fn travel(&self, d: &Decision<'_>, at: Point) -> Option<(u64, i32)> {
         let from = self.state.at;
@@ -112,46 +53,40 @@ impl Node {
     }
 }
 const EXPANSIONS: usize = 18;
-const WORK_LIMIT: usize = 3;
+pub(super) const WORK_LIMIT: usize = 3;
 
 pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Option<Plan> {
     let mut shadow = d.r.body.clone();
-    let initial = Facts {
-        at: d.r.motion.position,
-        load: shadow.carrying,
-        rations: shadow.rations,
-        stamina: shadow.stamina,
-        distance: shadow.travel_progress(),
-        rested: false,
-        gathered: false,
-        stored: false,
-    };
     let mut open = vec![Node {
-        state: initial,
+        state: Facts::initial(d),
         steps: vec![],
         elapsed: 0,
         penalty: 0,
+        experience: 0,
     }];
     let mut closed = Vec::new();
     let mut best = None;
     let mut score = outside;
-    // Non-negative edge costs. The unexpanded part of the frontier is
-    // disposable and never has to be saved or polled each frame.
+    // Even the shortest work costs at least the maximum reward for
+    // a good memory. The most a deposit can add is four meals.
+    let ceiling = ops.iter().map(|o| i32::from(o.urgency)).max()?
+        + if ops.iter().any(|o| o.action == Store) {
+            RESERVE_BONUS
+        } else {
+            0
+        };
     for _ in 0..EXPANSIONS {
         let Some((k, _)) = open.iter().enumerate().min_by_key(|(_, n)| n.price()) else {
             break;
         };
         let node = open.remove(k);
-        if 100 - node.price() <= score {
+        if ceiling - node.price() <= score {
             break;
         }
-        let state = node.state;
-        if closed.contains(&state) {
+        if closed.contains(&node.state) {
             continue;
         }
-        closed.push(state);
-        shadow.carrying = state.load;
-        shadow.rations = state.rations;
+        closed.push(node.state);
         let depth = node
             .steps
             .iter()
@@ -160,49 +95,52 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
             + 1;
         for op in ops {
             let a = op.action;
-            // No implicit sale, waste, refilling or repeated use of the same
-            // source in the prediction. A new plan can use fresh observations.
-            if matches!(a, Rest | Sleep) && state.rested
-                || matches!(a, Clip | Forage | Harvest | Pickup | TakeDry)
-                    && (state.gathered || state.stored)
-                || a == Store && state.stored
-                || a == Eat && state.stored
-                || a == Store && state.gathered && state.rations
-            {
+            let mut state = node.state;
+            if !state.begin(a) {
                 continue;
             }
             let at = op.at.unwrap_or(state.at);
             let Some((trip, risk)) = node.travel(d, at) else {
                 continue;
             };
-            let elapsed = node.elapsed + trip + shadow.duration(a)?;
+            state.arrive(at, &mut shadow);
+            let Some(duration) = shadow.duration(a) else {
+                continue;
+            };
+            let elapsed = node.elapsed + trip + duration;
             if elapsed > CYCLE {
                 continue;
             }
-            let mut arrival = state;
-            let (distance, effort) = Human::travel_cost(state.distance, state.at, at);
-            arrival.distance = distance;
-            arrival.stamina = state.stamina.saturating_sub(effort as u8);
-            shadow.stamina = arrival.stamina;
-            if d.site(at).check(d.s, d.stores, &shadow, a).is_err() {
+            let site = Access {
+                home: state.home,
+                ..d.site(at)
+            };
+            if site.check(d.s, d.stores, &shadow, a).is_err()
+                || state.apply(op, site, &shadow, d).is_none()
+            {
                 continue;
             }
-            // Standing in water during work is a cost even when already
-            // there. A roof above a puddle cannot dry the occupant.
-            let depth_at_work = sample(d.s, at).depth;
-            let soaking = if depth_at_work == 0 || matches!(a, Eat | Treat) {
+            let water = sample(d.s, at).depth;
+            let soaking = if water == 0 || matches!(a, Eat | Treat) {
                 0
             } else {
-                i32::from(depth_at_work) * 2 + i32::from(d.r.body.exposure.wet) / 5
+                i32::from(water) * 2 + i32::from(d.r.body.exposure.wet) / 5
             };
             let penalty = node.penalty + risk + soaking;
-            let value = i32::from(op.urgency) - penalty - elapsed as i32 / 9;
-            let advance = if depth < WORK_LIMIT && preparation(a) {
-                arrival.effect(d, a, at)
-            } else {
-                None
-            };
-            if value <= score && advance.is_none() {
+            let experience = node.experience
+                + d.r
+                    .outlook
+                    .as_ref()
+                    .map_or(0, |o| o.experience.adjustment(a, at, d.tick));
+            let price = penalty + elapsed as i32 / 9 - experience;
+            let bid = state
+                .outcome(d, op)
+                .filter(|&(_, _, benefit)| benefit - price > score);
+            let expand = depth < WORK_LIMIT
+                && preparation(a)
+                && !closed.contains(&state)
+                && ceiling - price > score;
+            if bid.is_none() && !expand {
                 continue;
             }
             let mut steps = node.steps.clone();
@@ -210,27 +148,30 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
                 steps.push(Step::Go(at))
             }
             steps.push(Step::Do(a));
-            if value > score && op.urgency > 0 {
-                let goal = purpose(a)?;
+            if let Some((goal, urgency, benefit)) = bid {
+                let assessment = Assessment {
+                    benefit,
+                    risk: penalty,
+                    experience,
+                };
+                score = assessment.score(elapsed);
                 best = Some(Plan {
                     goal,
                     steps: steps.clone(),
                     peer: op.peer,
                     since: d.tick,
                     cost: elapsed,
-                    urgency: op.urgency,
+                    urgency,
+                    assessment: Some(assessment),
                 });
-                score = value;
             }
-            if let Some(state) = advance
-                && !closed.contains(&state)
-                && 100 - penalty - elapsed as i32 / 9 > score
-            {
+            if expand {
                 let child = Node {
                     state,
                     steps,
                     elapsed,
                     penalty,
+                    experience,
                 };
                 if let Some(old) = open.iter_mut().find(|o| o.state == state) {
                     if old.price() > child.price() {

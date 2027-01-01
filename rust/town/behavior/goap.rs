@@ -3,13 +3,19 @@
 use super::*;
 use std::collections::BTreeMap;
 
-mod relocation;
+mod effects;
+mod experience;
+mod validation;
+use experience::Experience;
 mod search;
 #[cfg(test)]
 mod tests;
 mod wishes;
 
 const LIMIT: usize = 6;
+const RESERVE_TARGET: u16 = 8;
+const UNIT_VALUE: i32 = 3;
+const RESERVE_BONUS: i32 = RESERVE_TARGET as i32 * UNIT_VALUE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -90,7 +96,36 @@ pub(super) struct Plan {
     since: u64,
     cost: u64,
     urgency: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    assessment: Option<Assessment>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Assessment {
+    benefit: i32,
+    risk: i32,
+    experience: i32,
+}
+
+impl Assessment {
+    fn score(self, cost: u64) -> i32 {
+        self.benefit - (cost / 9) as i32 - self.risk + self.experience
+    }
+
+    fn valid(self, p: &Plan) -> bool {
+        let urgency = i32::from(p.urgency);
+        (urgency..=urgency + RESERVE_BONUS).contains(&self.benefit)
+            && (0..=140).contains(&self.risk)
+            && (-36..=9).contains(&self.experience)
+            && self.score(p.cost) > 0
+    }
+
+    fn view(self, cost: u64) -> Value {
+        json!({"benefit":self.benefit,"risk":self.risk,"experience":self.experience,
+            "timeCost":cost/9, "score":self.score(cost)})
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum ResultKind {
@@ -111,6 +146,8 @@ struct Last {
 #[serde(deny_unknown_fields)]
 pub(in crate::town) struct Outlook {
     plan: Option<Plan>,
+    #[serde(default, skip_serializing_if = "Experience::empty")]
+    experience: Experience,
     #[serde(default, skip_serializing_if = "housing::Housing::empty")]
     pub(super) housing: housing::Housing,
     // A bounded diary. Per goal keep a count and the most recent success.
@@ -153,6 +190,10 @@ impl Outlook {
         }
         self.last = Some(Last { goal, result, tick });
     }
+    pub(super) fn worked(&mut self, tick: u64, action: Action, at: Point, ok: bool) {
+        self.experience.record(action, at, tick, ok);
+        self.receipt(tick, action, ok);
+    }
     // A step advances only on actual arrival or a successful work receipt.
     pub(super) fn receipt(&mut self, tick: u64, a: Action, ok: bool) {
         let Some(plan) = &mut self.plan else { return };
@@ -187,13 +228,23 @@ impl Outlook {
             .collect();
         json!({"goal":active.map(|p|p.goal),"steps":steps,"peer":active.and_then(|p|p.peer).map(|i|format!("resident-{}",i+1)),
             "since":active.map(|p|p.since),"cost":active.map(|p|p.cost),"urgency":active.map(|p|p.urgency),
-            "focus":interest(seed,i),"housing":self.housing.view(),"completed":self.completed(),"abandoned":self.abandoned(),"last":self.last})
+            "assessment":active.and_then(|p|p.assessment.map(|a|a.view(p.cost))),
+            "experience":self.experience.view(), "focus":interest(seed,i),"housing":self.housing.view(),"completed":self.completed(),"abandoned":self.abandoned(),"last":self.last})
     }
-    fn valid(&self, r: &Resident, me: usize, count: usize, tick: u64, stores: &Stores) -> bool {
-        let cols = stores.cols();
-        if [self.changed, self.failed, self.missed]
-            .iter()
-            .any(|&n| n > tick)
+    fn valid(
+        &self,
+        r: &Resident,
+        me: usize,
+        count: usize,
+        tick: u64,
+        stores: &Stores,
+        version: u8,
+    ) -> bool {
+        if !self.experience.valid(tick, stores.cols())
+            || version < 23 && !self.experience.empty()
+            || [self.changed, self.failed, self.missed]
+                .iter()
+                .any(|&n| n > tick)
             || self
                 .done
                 .values()
@@ -217,57 +268,23 @@ impl Outlook {
             return false;
         }
         let Some(p) = &self.plan else { return true };
-        if !r.body.alive()
-            || r.order.is_some()
-            || r.plan.is_some()
-            || p.since > tick
-            || p.cost == 0
-            || p.cost > CYCLE
-            || tick - p.since > CYCLE
-            || p.urgency > 100
-            || p.steps.is_empty()
-            || p.steps.len() > LIMIT
-            || p.peer.is_some_and(|j| {
-                j >= count || j == me || !matches!(p.goal, Goal::Company | Goal::Care)
+        r.body.alive()
+            && r.order.is_none()
+            && r.plan.is_none()
+            && p.since <= tick
+            && (1..=CYCLE).contains(&p.cost)
+            && tick - p.since <= CYCLE
+            && (1..=100).contains(&p.urgency)
+            && (1..=LIMIT).contains(&p.steps.len())
+            && p.peer.is_none_or(|j| {
+                j < count && j != me && matches!(p.goal, Goal::Company | Goal::Care)
             })
-            || if p.goal == Goal::Relocate {
-                !p.valid_move(r, stores)
-            } else {
-                p.steps.last().and_then(|s| purpose(s.action())) != Some(p.goal)
-            }
-            || r.body
+            && p.assessment.is_none_or(|a| version >= 23 && a.valid(p))
+            && p.valid_steps(r, stores, version)
+            && r.body
                 .working
-                .is_some_and(|w| p.steps[0] != Step::Do(w.action))
-            || r.motion.goal.is_some_and(|g| p.steps[0] != Step::Go(g))
-        {
-            return false;
-        }
-        let mut at = r.motion.position;
-        for (k, &s) in p.steps.iter().enumerate() {
-            match s {
-                Step::Go(to) => {
-                    if ![to.x, to.y]
-                        .into_iter()
-                        .all(|x| (0.0..(cols * 100) as f64).contains(&x))
-                        || !in_sight(at, to)
-                        || !matches!(p.steps.get(k + 1), Some(Step::Do(_)))
-                    {
-                        return false;
-                    }
-                    at = to;
-                }
-                Step::Do(a) => {
-                    if purpose(a).is_none()
-                        || k + 1 < p.steps.len()
-                            && p.goal != Goal::Relocate
-                            && !search::preparation(a)
-                    {
-                        return false;
-                    }
-                }
-            }
-        }
-        true
+                .is_none_or(|w| p.steps[0] == Step::Do(w.action))
+            && r.motion.goal.is_none_or(|g| p.steps[0] == Step::Go(g))
     }
 }
 
@@ -277,7 +294,7 @@ impl Town {
         for (i, r) in self.residents.iter_mut().enumerate() {
             if r.outlook.is_some() != (version >= 20)
                 || r.outlook.as_ref().is_some_and(|o| {
-                    !o.valid(r, i, n, tick, &self.stores)
+                    !o.valid(r, i, n, tick, &self.stores, version)
                         || !o.housing.valid(r, &self.stores, tick, version)
                         || version < 22
                             && (o.plan.as_ref().is_some_and(|p| p.goal == Goal::Relocate)

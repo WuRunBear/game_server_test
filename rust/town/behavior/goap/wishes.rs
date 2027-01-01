@@ -178,6 +178,42 @@ impl Decision<'_> {
         }
     }
 
+    // These are means, not requests for work. Anyone with the relevant
+    // rights can use them to meet another need. Don't go back for a load.
+    pub(super) fn pantry_options(&self, ops: &mut Vec<Opportunity>) {
+        let b = &self.r.body;
+        let at = self.r.motion.position;
+        // An unbound operation is tested at each predicted endpoint.
+        ops.push(bid(Store, None, 0));
+        if b.hunger >= 4 || b.carrying > 0 || sample(self.s, at).depth >= 10 {
+            return;
+        }
+        let Some(source) = self.local(Take) else {
+            return;
+        };
+        let Some((stock, _)) = self.site(at).pantry(self.stores) else {
+            return;
+        };
+        // Leave a meal per visible housemate, or a small public reserve.
+        let mouths = if self.r.house() == Some(source.target) {
+            self.family
+                .iter()
+                .enumerate()
+                .filter(|(i, r)| {
+                    *i != self.index
+                        && r.body.alive()
+                        && r.house() == Some(source.target)
+                        && in_sight(at, r.motion.position)
+                })
+                .count()
+        } else {
+            1
+        };
+        if usize::from(stock - b.withdrawal(stock)) >= mouths * 2 {
+            ops.push(bid(Take, Some(at), 0));
+        }
+    }
+
     fn supplies(&self, ops: &mut Vec<Opportunity>, fallback: Option<Intent>) {
         let at = self.r.motion.position;
         let b = &self.r.body;
@@ -210,25 +246,9 @@ impl Decision<'_> {
         }
         if b.hunger > 0 {
             ops.push(bid(Eat, None, hunger(b)));
-            if b.carrying == 0 {
-                if let Some(p) = self.closest_meal(None) {
-                    ops.push(bid(Pickup, Some(p), 0));
-                }
-                let depots = self.stores.works.public_sites().map(|i| (i, true));
-                let plots = self.stores.gardens.sites.iter().map(|&i| (i, false));
-                for (i, is_depot) in depots.chain(plots).filter(|&(i, _)| self.sees(i)) {
-                    let p = Some(travel::at(i, self.s.cols));
-                    if is_depot && self.stores.public_stock(i) > 0 {
-                        ops.push(bid(Eat, p, hunger(b)));
-                    }
-                    if self.stores.gardens.ripe_at(i).is_some_and(|n| n > 0) {
-                        ops.push(bid(Harvest, p, 0));
-                    }
-                    if self.stores.rack_ready(i) > 0 {
-                        ops.push(bid(TakeDry, p, 0));
-                    }
-                }
-            }
+        }
+        if b.vital.sick > 0 && b.hunger < 5 {
+            ops.push(bid(Treat, None, 38 + 8 * i32::from(b.vital.sick)));
         }
         let wants_build = (self.r.house().is_none() || self.housing_warning())
             && b.vital.age >= 12
@@ -244,7 +264,7 @@ impl Decision<'_> {
         if wants_weave {
             ops.push(bid(Weave, None, 64));
         }
-        if wants_build && b.carrying < 2 {
+        if wants_build {
             // A site can be considered before the material is in hand.
             if let Some(job) = self
                 .stores
@@ -265,7 +285,80 @@ impl Decision<'_> {
                 ops.push(bid(BuildHut, Some(travel::at(site, self.s.cols)), 65));
             }
         }
-        if b.carrying == 0 && (b.hunger > 0 || room && reserve >= 32 || wants_build || wants_weave)
+        if let Some(task) = fallback
+            && let Some(goal) = purpose(task.action)
+        {
+            let priority = match task.action {
+                Settle => 90,
+                Construct | BuildHut => 82,
+                LeaveFood => 76,
+                Treat => 97,
+                Feed | Furnish => 70,
+                BuildField | BuildDepot | BuildRack => 66,
+                Forage | Clip | Pickup | TakeDry if b.hunger > 0 => 18,
+                Forage | Clip => 47,
+                Rest | Sleep | Eat | Wash | Play | Unwind => return,
+                _ if goal == Goal::Stores => 60,
+                _ => 58,
+            };
+            let to = self.destination(task).unwrap_or(at);
+            if in_sight(at, to) {
+                ops.push(bid(task.action, Some(to), priority));
+            }
+        }
+    }
+    // Ask the same gate used by the actuator what is missing. The
+    // optimistic stamina probe discovers requirements hidden by fatigue;
+    // only a real recovery step can supply the energy during search.
+    pub(super) fn sources(&self, ops: &mut Vec<Opportunity>) {
+        let at = self.r.motion.position;
+        let b = &self.r.body;
+        let mut food = false;
+        let mut material = false;
+        let mut rested = None;
+        for op in ops.iter().filter(|o| o.urgency > 0) {
+            let site = self.site(op.at.unwrap_or(at));
+            if !in_sight(at, site.position) {
+                continue;
+            }
+            let mut check = site.check(self.s, self.stores, b, op.action);
+            if check == Err("exhausted") {
+                let fresh = rested.get_or_insert_with(|| {
+                    let mut body = b.clone();
+                    body.stamina = 10;
+                    body
+                });
+                check = site.check(self.s, self.stores, fresh, op.action);
+            }
+            match check {
+                Err("no_material") => material = true,
+                Err("empty_hands") => food = true,
+                Err("depleted") if op.action == Eat => food = true,
+                _ => {}
+            }
+        }
+        if food && b.carrying == 0 {
+            if let Some(p) = self.closest_meal(None) {
+                ops.push(bid(Pickup, Some(p), 0));
+            }
+            let depots = self.stores.works.public_sites().map(|i| (i, true));
+            let plots = self.stores.gardens.sites.iter().map(|&i| (i, false));
+            for (i, is_depot) in depots.chain(plots).filter(|&(i, _)| self.sees(i)) {
+                let p = Some(travel::at(i, self.s.cols));
+                if b.hunger > 0 && is_depot && self.stores.public_stock(i) > 0 {
+                    ops.push(bid(Eat, p, hunger(b)));
+                }
+                if self.stores.gardens.ripe_at(i).is_some_and(|n| n > 0) {
+                    ops.push(bid(Harvest, p, 0));
+                }
+                if self.stores.rack_ready(i) > 0 {
+                    ops.push(bid(TakeDry, p, 0));
+                }
+            }
+        }
+        if (food || material)
+            && !b.rations
+            && b.capacity - b.carrying >= u16::from(crate::food::SERVING.units)
         {
             // A tired observer still sees food. Capability checks happen
             // separately at each search node (possibly after resting).
@@ -294,28 +387,8 @@ impl Decision<'_> {
                 ops.push(bid(Forage, Some(p), 0));
             }
         }
-        if let Some(task) = fallback
-            && let Some(goal) = purpose(task.action)
-        {
-            let priority = match task.action {
-                Settle => 90,
-                Construct | BuildHut => 82,
-                LeaveFood => 76,
-                Treat => 97,
-                Feed | Furnish => 70,
-                BuildField | BuildDepot | BuildRack => 66,
-                Forage | Clip | Pickup | TakeDry if b.hunger > 0 => 18,
-                Forage | Clip => 47,
-                Rest | Sleep | Eat | Wash | Play | Unwind => return,
-                _ if goal == Goal::Stores => 60,
-                _ => 58,
-            };
-            let to = self.destination(task).unwrap_or(at);
-            if in_sight(at, to) {
-                ops.push(bid(task.action, Some(to), priority));
-            }
-        }
     }
+
     pub(in crate::town::behavior) fn deliberate(&self, fallback: Option<Intent>) -> Option<Plan> {
         let b = &self.r.body;
         if self.danger()
@@ -359,6 +432,8 @@ impl Decision<'_> {
         }
         self.supplies(&mut ops, fallback);
         self.free_time(&mut ops);
+        self.sources(&mut ops);
+        self.pantry_options(&mut ops);
         search::solve(
             self,
             &ops,
@@ -368,7 +443,6 @@ impl Decision<'_> {
                 8
             },
         )
-        .map(|p| p.with_household_load(self))
     }
 }
 fn hunger(b: &Human) -> i32 {

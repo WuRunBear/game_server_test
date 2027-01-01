@@ -281,12 +281,7 @@ impl Access {
             }
             return Ok(());
         }
-        if b.stamina < 2 {
-            return Err("exhausted");
-        }
-        if b.rations || b.carrying < 2 {
-            return Err("no_material");
-        }
+        b.check_effort(a)?;
         if a == Construct {
             if site.is_none_or(Project::ready) {
                 return Err("no_site");

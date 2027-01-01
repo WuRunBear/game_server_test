@@ -939,7 +939,7 @@ impl Town {
                 let acted = r.body.working.unwrap().action;
                 let success = site.progress(s, &mut self.stores, &mut r.body) == Some(true);
                 if let Some(o) = &mut r.outlook {
-                    o.receipt(tick, acted, success);
+                    o.worked(tick, acted, site.position, success);
                 }
                 if !success {
                     r.activity = Blocked

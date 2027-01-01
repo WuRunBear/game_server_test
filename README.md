@@ -58,7 +58,7 @@ cargo run --locked --release -- empty
 
 | 场景 | 用途 | 场景存档 |
 | --- | --- | --- |
-| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v22，分散开局写 v22，原镇写 v17，内含生态 v10 |
+| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v23，分散开局写 v23，原镇写 v17，内含生态 v10 |
 | `outpost` | 3200 × 3200 前哨站，可与巡林员协作 | 前哨站读 v4 至 v6，写 v6，内含生态 v10 |
 | `wilds` | 大岛生态，玩家可观察、清草和移走枯落物 | 生态读 v8 至 v10，写 v10 |
 | `island` | 800 × 800 荒岛求生，支持浏览器试玩 | 可读取 v1 至 v8，写入 v8 |
@@ -199,6 +199,10 @@ cargo run --release --locked --bin simulate -- stress
 **时间与取食记录。** 玩家私有记录、居民和小镇动物用 `working` 表示正在进行的限时动作，空闲或仅移动时为 `null`。例如 `{"action":"take","startedAt":10,"endsAt":50}`。两个时间都是绝对 Tick，差值乘首包的 `tickMs` 再除以 1000 得到现实秒数。 `nextAt` 是预计下一次判断或草木真菌代谢的绝对 Tick，居民与草食动物行走时为 `null`。家畜的 `digestAt` 表示下一口消化完成的 Tick，胃空时为 `null`。居民和玩家以 `lastAction` 记录最近一次已结束的人类动作，含 `action`、`tick`、`code`，尚无结果时为 `null`。上一个动作完成和下一个动作开始可能发生在同一步。居民另有 `hunger`、`stamina`、`carrying` 和 `readyAt`。小镇动物成功取食且食物位置在观察范围内时，仅当步附带 `bite: {shootId, shared}`。其中 `shared` 为真表示分到了同一步已扣除的那一份草，不能重复扣减。取食记录不进入存档。
 
 **地表协议。** 小镇的 `game.state.soilSpacing` 为 25，`deepAbove` 为 20。每个 `habitat.ground` 含 `water`、`minerals`、`depth` 三个长度 16 的行优先数组。土壤水和养分按所在小区读取，水深在小区中心之间双线性插值后四舍五入。水深是 0 至 40 的风险指标。玩家私有 `self` 有 `depth`、`soilWater`、`minerals`、`burning`、`grassNear` 和 `actionTargets`。玩家私有记录、居民和动物的 `exposure` 给出 `wet`、`air`（均为 0 至 100）及 `alive`。动物死亡后移出活动名单，离开视野也会使记录消失。
+
+**小镇 v23 的行动规划。** 打开 `play-town.cmd`，进入观察者模式，点选一名正在执行计划的居民。详情显示选定方案时的收益、耗时折价、风险和经验修正。展开「近期行动经验」看本人最近在何时、何地成功或失败。规划器会根据动作缺少的条件寻找材料，比较休息、采集、取粮、入住和存放等组合，按实际结果改变下一次选择。详见[通用行动规划](docs/TOWN_AUTONOMY.md#从缺少的条件寻找行动)。
+
+居民和受托控制者的 `outlook.assessment` 可为空，含 `benefit/timeCost/risk/experience/score`。`outlook.experience` 至多 8 条，每条含 `action/tick/ok/x/y`。旧回放可以缺少这些字段。分散小镇 v18 至 v22 存档保留已有进度，在途旧计划不补写分数，新增经历从真实回执开始。原镇继续写 v17。
 
 **小镇 v22 的住处与避险。** 在 `play-town.cmd` 的观察者模式中展开「附近动态 → 居民日常」，跟踪镜头内避险中或搬过家的居民。居民会记住在自家门前亲眼见到的积水，分段寻找出路，权衡建屋与迁居。个人所见和上次搬家见 `outlook.housing`，全镇统计见 `state.autonomy.housing`。迁居目标为 `relocate`。分散开局中 `take` 也允许住户从自家取粮，访客没有住户权限。v18 至 v21 存档保留原进度，新增住处记忆从空开始。详见[行为、存档和同起点复验](docs/TOWN_RELOCATION.md)。
 
