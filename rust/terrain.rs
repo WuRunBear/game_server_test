@@ -55,6 +55,10 @@ pub struct Flows {
     pub evaporation: u64,
     pub drainage: u64,
     pub discharge: u64,
+    /// Remainders in sixteenths of one catchment unit.
+    pub evaporation_parts: u8,
+    pub discharge_parts: u8,
+    pub overflow_parts: u8,
     pub overflow: u64,
     pub uptake: u64,
     pub deposited: u64,

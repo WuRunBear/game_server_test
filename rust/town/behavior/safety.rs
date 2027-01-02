@@ -9,7 +9,13 @@ const RAYS: usize = 24;
 // With water already high, a short swim to a visible bank can be safer
 // than staying put. Project actual footfalls. Reserve time for rising
 // water and do not assume that intermediate shoals replenish air.
-pub(super) fn crossing(s: &EcologySave, from: Point, to: Point, air: u16) -> Option<u16> {
+pub(super) fn crossing(
+    s: &EcologySave,
+    from: Point,
+    to: Point,
+    air: u16,
+    loaded: bool,
+) -> Option<u16> {
     if !in_sight(from, to)
         || sample(s, from).depth < ALERT
         || sample(s, to).depth > ALERT - 3
@@ -21,7 +27,13 @@ pub(super) fn crossing(s: &EcologySave, from: Point, to: Point, air: u16) -> Opt
     let mut submerged = 0;
     let mut depth = sample(s, at).depth;
     while at != to {
-        at = at.toward(to, HUMAN_STEP * crate::environment::speed(depth));
+        at = travel::footfall(
+            s,
+            at,
+            to,
+            HUMAN_STEP * crate::environment::pace(0., loaded),
+            depth,
+        );
         let next = sample(s, at);
         if next.burning {
             return None;
@@ -39,7 +51,7 @@ pub(super) fn crossing(s: &EcologySave, from: Point, to: Point, air: u16) -> Opt
 
 // Trace straight segments in physical space. The first breathable place
 // on each ray is a candidate. A dry route is preferable to swimming.
-pub(super) fn bank(s: &EcologySave, from: Point, air: u16) -> Option<Point> {
+pub(super) fn bank(s: &EcologySave, from: Point, air: u16, loaded: bool) -> Option<Point> {
     let start = sample(s, from);
     let diving = start.depth > DEEP;
     let bounds = 0.0..(s.cols * 100) as f64;
@@ -49,6 +61,7 @@ pub(super) fn bank(s: &EcologySave, from: Point, air: u16) -> Option<Point> {
         let angle = std::f64::consts::TAU * k as f64 / RAYS as f64;
         let (dy, dx) = angle.sin_cos();
         let mut effort = 0.;
+        let mut last = from;
         let mut previous = start.depth;
         let mut across = false;
         for n in 1..=(SIGHT / PROBE) as u32 {
@@ -60,7 +73,11 @@ pub(super) fn bank(s: &EcologySave, from: Point, air: u16) -> Option<Point> {
             if g.burning {
                 break;
             }
-            effort += PROBE / (HUMAN_STEP * crate::environment::speed(previous));
+            effort += PROBE
+                / (HUMAN_STEP
+                    * crate::environment::speed(previous)
+                    * crate::environment::pace(s.grade(last, p), loaded));
+            last = p;
             previous = g.depth;
             if g.depth > DEEP {
                 across = true;
@@ -98,7 +115,7 @@ pub(super) fn bank(s: &EcologySave, from: Point, air: u16) -> Option<Point> {
                 continue;
             }
             let score = if across {
-                let Some(swim) = crossing(s, from, p, air) else {
+                let Some(swim) = crossing(s, from, p, air, loaded) else {
                     continue;
                 };
                 cost + 35 + 2 * i32::from(swim)
@@ -122,7 +139,14 @@ impl Resident {
     pub(super) fn can_ford(&self, s: &EcologySave, to: Point) -> bool {
         self.plan.is_none()
             && self.outlook.as_ref().is_some_and(|o| !o.busy())
-            && crossing(s, self.motion.position, to, self.body.exposure.air).is_some()
+            && crossing(
+                s,
+                self.motion.position,
+                to,
+                self.body.exposure.air,
+                self.body.earth.is_some(),
+            )
+            .is_some()
     }
 
     // Weather advances before movement. Re-check the actual next footfall,
@@ -137,7 +161,13 @@ impl Resident {
         if g.depth > DEEP || g.burning {
             return;
         }
-        let next = at.toward(to, HUMAN_STEP * crate::environment::speed(g.depth));
+        let next = travel::footfall(
+            s,
+            at,
+            to,
+            HUMAN_STEP * crate::environment::pace(0., self.body.earth.is_some()),
+            g.depth,
+        );
         if !danger_at(s, next) || self.can_ford(s, to) {
             return;
         }
@@ -170,7 +200,7 @@ impl Resident {
         {
             return false;
         }
-        let Some(to) = bank(s, at, self.body.exposure.air) else {
+        let Some(to) = bank(s, at, self.body.exposure.air, self.body.earth.is_some()) else {
             return false;
         };
         self.retreat_to(to, tick);
@@ -300,11 +330,14 @@ mod tests {
         r.motion = Motion::at(start);
         s.cells[r.cell][4] = 18;
         s.cells[r.cell + 2][4] = 0;
-        assert!(bank(s, start, 30).is_none());
-        let shore = bank(s, start, 100).unwrap();
+        assert!(bank(s, start, 30, false).is_none());
+        let shore = bank(s, start, 100, false).unwrap();
         assert_eq!(shore.cell(s.cols), r.cell + 2);
+        let air = crossing(s, start, shore, 100, false).unwrap() + 15;
+        assert!(crossing(s, start, shore, air, false).is_some());
+        assert!(crossing(s, start, shore, air, true).is_none());
         s.burn_age[r.cell + 1] = 1;
-        assert!(crossing(s, start, shore, 100).is_none());
+        assert!(crossing(s, start, shore, 100, false).is_none());
         s.burn_age[r.cell + 1] = 0;
         assert!(r.leave_rising_water(s, 10));
         for tick in 11..=110 {

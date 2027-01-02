@@ -606,7 +606,18 @@ impl World {
                 ),
                 Scene::Landscape(l) if l.town.is_some() => {
                     let depth = crate::environment::sample(&l.eco.state, start).depth;
-                    (HUMAN_STEP * crate::environment::speed(depth), None)
+                    let speed = HUMAN_STEP * crate::environment::speed(depth);
+                    let loaded = l.town.as_ref().unwrap().has_earth(&p.id);
+                    let step = speed * crate::environment::pace(0., loaded);
+                    let end = if m.toward {
+                        start.toward(Point { x: m.x, y: m.y }, step)
+                    } else {
+                        start.steer(m.x, m.y, step)
+                    };
+                    (
+                        step * crate::environment::pace(l.eco.state.grade(start, end), false),
+                        None,
+                    )
                 }
                 Scene::Landscape(l) if l.eco.state.cells[from][0] == 0 => (2.25, None),
                 _ => (HUMAN_STEP, None),
@@ -636,7 +647,13 @@ impl World {
             if let Scene::Landscape(l) = &mut self.scene
                 && let Some(town) = &mut l.town
             {
-                town.traveled(&p.id, self.tick + 1, start, Point { x: p.x, y: p.y });
+                town.traveled(
+                    &p.id,
+                    self.tick + 1,
+                    start,
+                    Point { x: p.x, y: p.y },
+                    &l.eco.state,
+                );
             }
             if from != to {
                 self.occupants[from].remove(&session.player);

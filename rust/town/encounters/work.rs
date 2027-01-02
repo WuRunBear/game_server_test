@@ -56,6 +56,9 @@ fn check(
     if tick < b.ready_at || !finish && b.working.is_some() {
         return Err("busy");
     }
+    if !b.allows_load(action) {
+        return Err("hands_full");
+    }
     let reach = if finish && action == Offer {
         actions::REACH
     } else {

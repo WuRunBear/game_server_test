@@ -1,6 +1,7 @@
 //! Predicted changes to this body and its rights. No writes to actual
 //! inventories. Each scarce source can be used at most once in a search.
 use super::*;
+use crate::environment::SoilLoad;
 use search::Opportunity;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -10,6 +11,8 @@ pub(super) struct Facts {
     stamina: u8,
     load: u16,
     rations: bool,
+    pub earth: Option<SoilLoad>,
+    excavation: Option<Point>,
     pub home: Option<usize>,
     changes: Changes,
     withdrawal: Option<usize>,
@@ -23,6 +26,7 @@ pub(super) enum Effect {
     Recover,
     Obtain,
     Deposit,
+    Excavate,
     Residence,
     Finish,
 }
@@ -32,6 +36,7 @@ pub(super) fn effect(a: Action) -> Effect {
         Rest | Sleep => Effect::Recover,
         Pickup | Harvest | Forage | Clip | TakeDry | UnloadRack | Hunt | Take => Effect::Obtain,
         Store => Effect::Deposit,
+        Dig => Effect::Excavate,
         Settle => Effect::Residence,
         _ => Effect::Finish,
     }
@@ -52,7 +57,7 @@ impl Changes {
         let flag = match effect(a) {
             Effect::Recover => &mut self.recovered,
             Effect::Obtain if self.deposited => return false,
-            Effect::Obtain => &mut self.obtained,
+            Effect::Obtain | Effect::Excavate => &mut self.obtained,
             Effect::Deposit => &mut self.deposited,
             Effect::Residence => &mut self.settled,
             Effect::Finish => return a != Eat || !self.deposited,
@@ -70,6 +75,8 @@ impl Facts {
             stamina: b.stamina,
             load: b.carrying,
             rations: b.rations,
+            earth: b.earth,
+            excavation: None,
             home: d.r.house(),
             changes: Changes::default(),
             withdrawal: None,
@@ -82,14 +89,16 @@ impl Facts {
         self.changes.include(a)
     }
 
-    pub fn arrive(&mut self, at: Point, shadow: &mut Human) {
-        let (distance, effort) = Human::travel_cost(self.distance, self.at, at);
+    pub fn arrive(&mut self, s: &EcologySave, at: Point, shadow: &mut Human) {
+        let (distance, effort) =
+            Human::terrain_cost(self.distance, self.at, at, s, self.earth.is_some());
         self.at = at;
         self.distance = distance;
         self.stamina = self.stamina.saturating_sub(effort as u8);
         shadow.stamina = self.stamina;
         shadow.carrying = self.load;
         shadow.rations = self.rations;
+        shadow.earth = self.earth;
     }
 
     // Access::check has checked the arriving body at this location.
@@ -101,6 +110,7 @@ impl Facts {
         d: &Decision<'_>,
     ) -> Option<()> {
         let a = op.action;
+        self.stamina = self.stamina.checked_sub(a.earth_effort())?;
         match effect(a) {
             Effect::Recover => {
                 let bed = self
@@ -149,6 +159,19 @@ impl Facts {
                 self.home = Some(site.position.cell(site.cols));
                 self.housing = Some(op.urgency);
             }
+            Effect::Excavate => {
+                self.earth = Some(d.s.dug_load(self.at)?);
+                self.excavation = Some(self.at);
+            }
+            Effect::Finish if a == Fill => {
+                self.earth.take()?;
+                if self
+                    .excavation
+                    .is_some_and(|p| drainage::same_patch(p, self.at))
+                {
+                    return None;
+                }
+            }
             Effect::Finish => {}
         }
         Some(())
@@ -157,6 +180,10 @@ impl Facts {
     // Score achieved needs, including the value of replenishing a low
     // household reserve. Never pay for simply holding or moving a load.
     pub fn outcome(&self, d: &Decision<'_>, op: &Opportunity) -> Option<(Goal, u8, i32)> {
+        // A new excavation only pays off when we can actually place its soil.
+        if self.excavation.is_some() && self.earth.is_some() {
+            return None;
+        }
         let mut goal = purpose(op.action)?;
         let mut urgency = op.urgency;
         if let Some(value) = self.housing

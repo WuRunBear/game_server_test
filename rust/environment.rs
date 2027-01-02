@@ -5,6 +5,11 @@ use crate::{
     motion::Point,
 };
 use serde::{Deserialize, Serialize};
+mod earth;
+mod runoff;
+use earth::{Alteration, Survey};
+pub(crate) use earth::{Earth, SoilLoad, effort, pace};
+use runoff::Film;
 
 pub(crate) const SIDE: usize = 4;
 const COUNT: usize = SIDE * SIDE;
@@ -91,6 +96,10 @@ struct Soil {
     // Derived from the town’s excavations on load.
     #[serde(skip)]
     earthwork: Option<Earthwork>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    edits: Vec<Alteration>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    film: Option<Film>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -99,6 +108,8 @@ pub(crate) struct Ground {
     pub legacy_limit: u64,
     pub basin: Option<usize>,
     soil: Vec<Soil>,
+    #[serde(default, skip_serializing_if = "Survey::empty")]
+    work: Survey,
 }
 
 fn sum(values: &[u8; COUNT]) -> usize {
@@ -159,6 +170,8 @@ impl Ground {
                     water,
                     minerals,
                     earthwork: None,
+                    edits: Vec::new(),
+                    film: None,
                 }
             })
             .collect();
@@ -166,6 +179,7 @@ impl Ground {
             legacy_limit,
             soil,
             basin: None,
+            work: Survey::default(),
         }
     }
 
@@ -238,7 +252,12 @@ impl Ground {
     pub fn layers(&self, s: &EcologySave, i: usize) -> serde_json::Value {
         let soil = &self.soil[i];
         let depth: [u8; COUNT] = std::array::from_fn(|k| depth_node(s, i, k));
-        serde_json::json!({"depth":depth,"water":soil.water,"minerals":soil.minerals})
+        let mut fields =
+            serde_json::json!({"depth":depth,"water":soil.water,"minerals":soil.minerals});
+        if s.pioneer && s.cells[i][0] > 0 {
+            s.describe_earth(i, &mut fields);
+        }
+        fields
     }
 }
 
@@ -396,6 +415,11 @@ impl Earthwork {
 fn depth_node(s: &EcologySave, i: usize, k: usize) -> u8 {
     if s.cells[i][0] == 0 {
         return 40;
+    }
+    if s.pioneer
+        && let Some(film) = s.fine.as_ref().and_then(|f| f.soil[i].film.as_ref())
+    {
+        return film.depth[k].min(40);
     }
     let mut level = s.cells[i][4];
     // The rim of a depression emerges first as the water level falls.

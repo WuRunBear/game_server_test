@@ -673,7 +673,10 @@ impl Grazer {
         } else {
             self.kind.speed()
         };
-        let next = self.position.toward(goal, speed);
+        let grade = s.grade(self.position, self.position.toward(goal, speed));
+        let next = self
+            .position
+            .toward(goal, speed * environment::pace(grade, false));
         let dest = next.cell(s.cols);
         // Aim for safety, but travelling to it can still involve a crossing.
         if !safe_at(s, goal)

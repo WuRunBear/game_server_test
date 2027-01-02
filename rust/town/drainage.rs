@@ -71,12 +71,6 @@ impl Drains {
     fn index(&self, i: usize) -> Result<usize, usize> {
         self.0.binary_search_by_key(&i, |d| d.site)
     }
-    pub fn has(&self, i: usize) -> bool {
-        self.index(i).is_ok()
-    }
-    pub fn can_deepen(&self, i: usize) -> bool {
-        self.index(i).is_ok_and(|k| self.0[k].can_deepen())
-    }
     pub fn outlet(&self, s: &EcologySave, i: usize) -> Option<usize> {
         if !land(s, i) {
             return None;
@@ -84,9 +78,6 @@ impl Drains {
         adjacent(i, s.cols)
             .min_by_key(|&j| s.cells[j][0])
             .filter(|&j| s.cells[j][0] <= s.cells[i][0].saturating_add(CUT))
-    }
-    pub fn flow_possible(&self, s: &EcologySave, i: usize) -> bool {
-        self.outlet(s, i).is_some_and(|to| can_flow(s, i, to))
     }
     pub fn check_site(&self, s: &EcologySave, i: usize, started: u64) -> Result<(), &'static str> {
         // An overlapping first cut cannot become a second job by accident.

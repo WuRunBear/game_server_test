@@ -1,10 +1,11 @@
 use super::*;
-use crate::environment::{DEEP, Exposure, sample};
+use crate::environment::{DEEP, Exposure, SoilLoad, sample};
 use crate::food::SERVING;
 use crate::motion::Point;
 use serde_json::{Value, json};
 
 mod capacity;
+mod earthwork;
 
 pub(super) const REACH: f64 = 25.;
 pub(super) const SITE_RADIUS: f64 = 55.;
@@ -26,6 +27,9 @@ pub(super) enum Action {
     BuildField,
     BuildDepot,
     DigDrain,
+    Dig,
+    Fill,
+    Tamp,
     Construct,
     Settle,
     BuildRack,
@@ -63,19 +67,19 @@ pub(super) enum Action {
     Idle,
 }
 use Action::*;
-pub(super) const LOCAL: [Action; 41] = [
+pub(super) const LOCAL: [Action; 44] = [
     Shelter, BuildHut, BuildField, BuildDepot, DigDrain, Construct, Settle, Eat, Forage, Clip,
     SortSeed, SowBeans, SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash, Feed, Store, Take,
     Rest, Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat, BuildRack, DryFood, TakeDry,
-    UnloadRack, LeaveFood, Pickup, Chat, Comfort, Practice, Exercise,
+    UnloadRack, LeaveFood, Pickup, Chat, Comfort, Practice, Exercise, Dig, Fill, Tamp,
 ];
 
 impl Action {
     pub fn duration(self) -> Option<u64> {
         match self {
-            Eat | Treat | Wash | Shelter => Some(60),
+            Eat | Treat | Wash | Shelter | Fill => Some(60),
             Play | Exercise => Some(90),
-            Unwind | Comfort => Some(80),
+            Unwind | Comfort | Tamp => Some(80),
             BuildHut | BuildField | BuildDepot | DigDrain | Construct => Some(140),
             Settle => Some(80),
             Weave | Furnish | BuildRack => Some(120),
@@ -85,7 +89,7 @@ impl Action {
             Process => Some(80),
             Barter => Some(20),
             Sell | Buy | Steal => Some(40),
-            Forage | Clip | Practice => Some(100),
+            Forage | Clip | Practice | Dig => Some(100),
             SowBeans | SowTurnip => Some(80),
             SortSeed | Water => Some(50),
             Harvest => Some(60),
@@ -154,6 +158,7 @@ impl Intent {
         if order {
             return match self.action {
                 Walk | Shelter => gap <= SIGHT,
+                Dig | Fill | Tamp => self.target == pos.cell(cols),
                 a if a.construction() => gap <= actions::SITE_RADIUS,
                 Forage | Clip => gap <= SIGHT + 71.,
                 LeaveFood | Pickup => gap <= 71.,
@@ -188,6 +193,9 @@ pub(super) struct Human {
     pub stamina: u8,
     pub hunger: u8,
     pub carrying: u16,
+    // A parcel occupies both hands, but is never counted as food.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earth: Option<SoilLoad>,
     pub capacity: u16,
     // Rations withdrawn from the granary are for people, not green fodder.
     pub rations: bool,
@@ -239,8 +247,35 @@ impl Human {
         let total = remainder + from.distance_squared(to).sqrt();
         (total % 100., (total / 100.).floor() as u16)
     }
+    pub fn terrain_cost(
+        remainder: f64,
+        from: Point,
+        to: Point,
+        s: &EcologySave,
+        loaded: bool,
+    ) -> (f64, u16) {
+        let multiplier = crate::environment::effort(s.grade(from, to), loaded);
+        let total = remainder + from.distance_squared(to).sqrt() * multiplier;
+        (total % 100., (total / 100.).floor() as u16)
+    }
     pub fn travel(&mut self, from: Point, to: Point) {
-        let (remainder, effort) = Self::travel_cost(self.distance, from, to);
+        let cost = Self::travel_cost(self.distance, from, to);
+        self.pay_distance(cost);
+    }
+    pub fn travel_ground(&mut self, from: Point, to: Point, s: &EcologySave) {
+        if !s.pioneer {
+            self.travel(from, to);
+            return;
+        }
+        self.pay_distance(Self::terrain_cost(
+            self.distance,
+            from,
+            to,
+            s,
+            self.earth.is_some(),
+        ));
+    }
+    fn pay_distance(&mut self, (remainder, effort): (f64, u16)) {
         self.distance = remainder;
         for _ in 0..effort {
             self.stamina = self.stamina.saturating_sub(1);
@@ -294,7 +329,8 @@ impl Human {
                 .is_none_or(|a| permitted(a.action))
     }
     pub fn valid_supply(&self, stores: &Stores) -> bool {
-        self.working.is_none_or(|w| stores.permits_supply(w.action))
+        (self.earth.is_none() || stores.permits_supply(Dig))
+            && self.working.is_none_or(|w| stores.permits_supply(w.action))
             && self
                 .last_action
                 .as_ref()
@@ -322,6 +358,7 @@ impl Human {
             stamina: 10,
             hunger,
             carrying: 0,
+            earth: None,
             capacity,
             rations: false,
             ready_at: 0,
@@ -363,6 +400,9 @@ impl Human {
             && self.stamina <= 10
             && matches!(self.capacity, 4 | 8 | 12)
             && self.carrying <= self.capacity
+            && self.earth.is_none_or(|soil| {
+                version >= 29 && self.vital.age >= 12 && self.carrying == 0 && soil.valid()
+            })
             && (!self.rations || self.carrying > 0)
             && (1..=Self::DIGESTION).contains(&self.hunger_in)
             && self.ready_at <= tick + MAX_DURATION
@@ -375,6 +415,9 @@ impl Human {
                     && self.alive()
                     && (version >= 15 || !w.action.construction())
                     && (version >= 28 || w.action != DigDrain)
+                    && self.allows_load(w.action)
+                    && (!w.action.earthwork()
+                        || version >= 29 && self.earth_hand_check(w.action).is_ok())
                     && (version >= 20 || !w.action.pursuit())
                     && w.started_at <= tick
                     && tick < w.ends_at
@@ -390,8 +433,16 @@ impl Human {
                 version >= 8
                     && (version >= 15 || !a.action.construction())
                     && (version >= 28 || a.action != DigDrain)
+                    && (version >= 29 || !a.action.earthwork())
                     && (!matches!(a.code.as_str(), "no_outlet" | "ditch_exists")
                         || a.action == DigDrain)
+                    && match a.code.as_str() {
+                        "ok" if a.action.earthwork() => self.earth.is_some() == (a.action == Dig),
+                        "bedrock" => matches!(a.action, Dig | Tamp),
+                        "no_earth" | "too_rich" => a.action == Fill,
+                        "compacted" => a.action == Tamp,
+                        _ => true,
+                    }
                     && (version >= 19 || !a.action.contact())
                     && (version >= 20 || !a.action.pursuit())
                     && a.action.duration().is_some()
@@ -428,6 +479,10 @@ impl Human {
                             | "no_site"
                             | "no_outlet"
                             | "ditch_exists"
+                            | "bedrock"
+                            | "no_earth"
+                            | "too_rich"
+                            | "compacted"
                             | "no_space"
                             | "poor"
                             | "no_material"
@@ -541,6 +596,9 @@ impl Access {
         let here = sample(s, self.position);
         if here.depth > DEEP || here.burning {
             return Err("unsafe");
+        }
+        if action.earthwork() {
+            return self.check_earth(s, stores, b, action);
         }
         let pantry = self.pantry(stores);
         // A reachable store or bed can still be underwater even when
@@ -690,6 +748,7 @@ impl Access {
                 deposit(s, self.position.cell(self.cols), amount);
             }
             LeaveFood | Pickup => self.portion(s, stores, b, action)?,
+            Dig | Fill | Tamp => self.move_earth(s, b, action),
             DigDrain => stores
                 .drains
                 .dig(s, self.position.cell(self.cols), self.tick, b),
@@ -772,15 +831,25 @@ impl Access {
 }
 
 impl Town {
+    pub(crate) fn has_earth(&self, id: &str) -> bool {
+        self.visitors[id].earth.is_some()
+    }
     pub(crate) fn alive(&self, id: &str) -> bool {
         self.visitors[id].alive()
     }
-    pub(crate) fn traveled(&mut self, id: &str, tick: u64, from: Point, to: Point) {
+    pub(crate) fn traveled(
+        &mut self,
+        id: &str,
+        tick: u64,
+        from: Point,
+        to: Point,
+        s: &EcologySave,
+    ) {
         if from != to {
             let b = self.visitors.get_mut(id).unwrap();
             b.end(tick, "moved");
             b.moved_this_step = true;
-            b.travel(from, to);
+            b.travel_ground(from, to, s);
         }
     }
     pub(crate) fn act(
@@ -805,6 +874,9 @@ impl Town {
         let Ok(action) = Action::deserialize(Value::String(name.into())) else {
             return "invalid_action";
         };
+        if action == DigDrain {
+            return "invalid_action";
+        }
         if action.contact() {
             let Ok(animal) = Target::try_from(target.to_owned()) else {
                 return "invalid_action";
@@ -842,6 +914,7 @@ impl Town {
         };
         let actions: Vec<_> = LOCAL
             .into_iter()
+            .filter(|&a| a != DigDrain)
             .filter(|a| access.check(s, &self.stores, b, *a).is_ok())
             .collect();
         let mut targets = json!({});
@@ -873,7 +946,7 @@ impl Town {
             .map(Intent::wire)
             .collect::<Vec<_>>();
         json!({"animalActions":animal_actions,"strategy":b.strategy.as_ref().map(|m|m.personal(tick)),"weather":self.sky(tick),"rainNow":local.rain,"roof":local.building(),"shelterNeed":local.need,
-        "needs":b.needs.view(daily::Style::new(s.seed,u64::from(crate::ecology::weather_seed(id)))),"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"affect":affect,"memory":b.mind.personal(),
+        "needs":b.needs.view(daily::Style::new(s.seed,u64::from(crate::ecology::weather_seed(id)))),"stamina":b.stamina,"hunger":b.hunger,"carrying":b.carrying,"earth":b.earth,"affect":affect,"memory":b.mind.personal(),
             "vital":b.vital,"craft":b.trade,"market":access.at_market(&self.stores).then(||self.stores.market.view()),"exposure":b.condition(),"depth":sample(s,position).depth,
             "rack":access.rack_site(&self.stores).and_then(|i|self.stores.rack_view(i)),"grassNear":s.grass_near(position,REACH),"garden":access.garden_site(&self.stores.gardens).and_then(|i|self.stores.gardens.view(s,i,tick)),"actionTargets":targets,
             "working":b.working,"lastAction":b.last_action,

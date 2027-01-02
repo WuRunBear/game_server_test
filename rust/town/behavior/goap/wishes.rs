@@ -226,6 +226,14 @@ impl Decision<'_> {
             ));
         }
         self.supplies(&mut ops);
+        if b.earth.is_some() {
+            // A displaced carrier can still eat at a pantry, rest, seek
+            // shelter or unload. Do not go scouting for unrelated work.
+            self.drainage_options(&mut ops);
+            self.sources(&mut ops);
+            ops.retain(|op| b.allows_load(op.action));
+            return search::solve(self, &ops, 8);
+        }
         self.projects(|action, site, urgency| {
             ops.push(bid(action, Some(travel::at(site, self.s.cols)), urgency));
         });

@@ -118,6 +118,17 @@ pub(crate) struct WaterDay {
     overflow: u64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) outfall: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fine: Option<FineFlux>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FineFlux {
+    washed: Vec<u16>,
+    evaporation: u64,
+    sea: u64,
+    overflow: u64,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -135,6 +146,7 @@ impl WaterDay {
             evaporation: 0,
             overflow: 0,
             outfall: 0,
+            fine: None,
         }
     }
 
@@ -142,6 +154,9 @@ impl WaterDay {
         self.start
     }
 
+    pub(crate) fn has_fine(&self) -> bool {
+        self.fine.is_some()
+    }
     pub(crate) fn valid(&self, s: &EcologySave, tick: u64) -> bool {
         let n = s.cells.len();
         if !(s.day * CYCLE..=tick).contains(&self.start)
@@ -160,6 +175,17 @@ impl WaterDay {
         self.evaporation <= intervals * land
             && self.overflow <= 8 * intervals * land
             && self.outfall <= intervals * land
+            && self.fine.as_ref().is_none_or(|f| {
+                s.pioneer
+                    && intervals > 0
+                    && f.washed.len() == n
+                    && f.evaporation <= intervals * land * 15
+                    && f.sea <= intervals * land * 64
+                    && f.overflow <= intervals * land * 64
+                    && f.washed.iter().enumerate().all(|(i, &v)| {
+                        u64::from(v) <= intervals * 16 && (v == 0 || s.cells[i][0] > 0)
+                    })
+            })
             && (0..n).all(|i| {
                 if s.cells[i][0] == 0 {
                     return self.captured[i] == 0 && self.drainage[i] == 0 && self.runoff[i] == 0;
@@ -191,6 +217,7 @@ impl WaterDay {
         let last = Storm::new(s.seed, d, end);
         let (_, rain, heat) = climate(d);
         t.runoff.fill(0);
+        let mut residue = 0;
         for &i in &t.land {
             let budget = Terrain::local_rain(s, i, d, rain);
             let before = begin.sample(s.cols, i, first, budget).0;
@@ -215,7 +242,7 @@ impl WaterDay {
             // Stagger fractional unit transfers across catchments rather
             // than drawing down the entire landscape at the same instant.
             let jitter = draw(s.seed ^ 0x598a, d, i);
-            if sun.contains(&slice) && surface + moisture > 0 {
+            if sun.contains(&slice) && (s.pioneer || surface + moisture > 0) {
                 let shade = if surface > 0 { 0 } else { protection / 40 };
                 let demand = heat.saturating_sub(u32::from(height / 25 + s.canopy[i] / 45) + shade);
                 if due(
@@ -226,10 +253,16 @@ impl WaterDay {
                 ) {
                     if surface > 0 {
                         surface -= 1;
-                    } else {
+                        self.evaporation += 1;
+                    } else if s.pioneer
+                        && let Some(g) = &mut s.fine
+                        && let parts @ 1.. = g.dry_residue(i)
+                    {
+                        residue += parts;
+                    } else if moisture > 0 {
                         moisture -= 1;
+                        self.evaporation += 1;
                     }
-                    self.evaporation += 1;
                 }
             }
             let capacity = if basin {
@@ -239,6 +272,13 @@ impl WaterDay {
                 // pores fill, more of the same storm pools at the surface.
                 let base = 24 - slope / 2 + 6 * protection / 100;
                 (base + 3 * 60_u32.saturating_sub(moisture)).min(SLICES)
+            };
+            let capacity = if s.pioneer && surface > 0 && moisture < 100 {
+                s.fine
+                    .as_ref()
+                    .map_or(capacity, |g| g.permeability(i, s.seed, capacity))
+            } else {
+                capacity
             };
             if surface > 0
                 && moisture < 100
@@ -268,7 +308,7 @@ impl WaterDay {
             } else {
                 surface
             };
-            if drain != i && (roll >> 16) * (100 * SLICES) < draining * rate * 65536 {
+            if !s.pioneer && drain != i && (roll >> 16) * (100 * SLICES) < draining * rate * 65536 {
                 surface -= 1;
                 self.runoff[i] += 1;
                 t.runoff[drain] += 1;
@@ -281,6 +321,21 @@ impl WaterDay {
             self.overflow += u64::from(depth.saturating_sub(100));
             s.cells[i][4] = depth.min(100) as u8;
         }
+        if s.pioneer
+            && let Some(ground) = &mut s.fine
+        {
+            let fine = self.fine.get_or_insert_with(|| FineFlux {
+                washed: vec![0; s.cells.len()],
+                evaporation: 0,
+                sea: 0,
+                overflow: 0,
+            });
+            let (sea, overflow) =
+                ground.surfaces(s.seed, s.cols, &mut s.cells, t, tick, &mut fine.washed);
+            fine.sea += sea;
+            fine.evaporation += residue;
+            fine.overflow += overflow;
+        }
         self.through = tick;
     }
 
@@ -291,6 +346,14 @@ impl WaterDay {
             discharge: self.outfall,
             ..Flows::default()
         };
+        if let Some(f) = &self.fine {
+            t.flows.evaporation += f.evaporation / 16;
+            t.flows.evaporation_parts = (f.evaporation % 16) as u8;
+            t.flows.discharge += f.sea / 16;
+            t.flows.discharge_parts = (f.sea % 16) as u8;
+            t.flows.overflow += f.overflow / 16;
+            t.flows.overflow_parts = (f.overflow % 16) as u8;
+        }
         if let Some(life) = &mut s.rooted {
             life.finish_day(t);
         }
@@ -312,7 +375,8 @@ impl WaterDay {
                 u32::from(self.drainage[i]),
                 &mut t.flows,
             );
-            t.wash(s, i, u32::from(self.runoff[i]));
+            let washed = self.fine.as_ref().map_or(0, |f| f.washed[i] / 16);
+            t.wash(s, i, u32::from(self.runoff[i]) + u32::from(washed));
             let drain = t.drain[i];
             if s.cells[drain][0] > 0 {
                 t.incoming[drain] += u16::from(s.litter_out[i]);

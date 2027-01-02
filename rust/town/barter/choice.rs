@@ -87,6 +87,7 @@ impl Terms {
         };
         if !b.alive()
             || b.vital.age < 3
+            || !b.allows_load(Barter)
             || b.rations
             || !land(s, r.cell)
             || b.hunger >= 8

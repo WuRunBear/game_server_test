@@ -196,7 +196,10 @@ impl Town {
 
 impl Human {
     pub fn stock_on_hand(&self) -> u16 {
-        self.carrying + self.vital.reserve + u16::from(self.trade.basket > 0) * BASKET
+        self.carrying
+            + self.vital.reserve
+            + u16::from(self.trade.basket > 0) * BASKET
+            + self.earth.map_or(0, |soil| u16::from(soil.minerals))
     }
     pub fn duration(&self, a: Action) -> Option<u64> {
         let base = a.duration()?;

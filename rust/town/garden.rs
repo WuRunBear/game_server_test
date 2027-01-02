@@ -469,6 +469,9 @@ impl Gardens {
             *self = Self::new(FoodPolicy::default());
         }
         let active = weather && !tick.is_multiple_of(CYCLE);
+        if v < 29 && self.water.as_ref().is_some_and(WaterDay::has_fine) {
+            return Err("unexpected fine water budget".into());
+        }
         if v < 16 && self.water.is_some() {
             return Err("unexpected legacy weather".into());
         }

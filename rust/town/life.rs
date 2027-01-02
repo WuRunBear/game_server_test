@@ -68,6 +68,8 @@ impl Human {
         }
         self.vital.death = Some(why);
         self.vital.health = 0;
+        // A carried parcel remains with this body, even if it died at sea.
+        // Its minerals are already accounted for and are not food detritus.
         deposit(
             s,
             p.cell(s.cols),

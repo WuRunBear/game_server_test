@@ -161,8 +161,8 @@ impl Needs {
     }
     fn worked(&mut self, action: Action) {
         let soil = match action {
-            Compost => 14,
-            Forage | Clip | Feed | SowBeans | SowTurnip | Harvest => 8,
+            Compost | Dig => 14,
+            Fill | Tamp | Forage | Clip | Feed | SowBeans | SowTurnip | Harvest => 8,
             BuildRack | DryFood | SortSeed | Weave | Furnish | Process | Water => 4,
             _ => return,
         };

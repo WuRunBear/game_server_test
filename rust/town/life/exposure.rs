@@ -50,6 +50,7 @@ impl ClimateLog {
                 .into_iter()
                 .all(|x| (0.0..(cols * 100) as f64).contains(&x))
             && (version >= 28 || event.action != Action::DigDrain)
+            && (version >= 29 || !event.action.earthwork())
             && (matches!(event.action, Action::Idle | Action::Walk)
                 || event.action.duration().is_some())
             && if event.escaped {

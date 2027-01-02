@@ -23,6 +23,7 @@ impl Plan {
         let mut work = 0;
         let mut changes = effects::Changes::default();
         let mut source = None;
+        let mut excavation = None;
         for (k, &s) in self.steps.iter().enumerate() {
             let a = match s {
                 Step::Go(to) => {
@@ -51,6 +52,9 @@ impl Plan {
                 || !changes.include(a)
                 || more && !search::preparation(a)
                 || a == DigDrain && version < 28
+                || a.earthwork() && (version < 29 || r.body.vital.age < 12)
+                || !r.body.allows_load(a)
+                || excavation.is_some() && !matches!(a, Rest | Sleep | Fill)
                 || version < 24 && more && a == UnloadRack
                 || version < 23 && more && matches!(a, Take | Settle) && self.goal != Goal::Relocate
             {
@@ -64,6 +68,19 @@ impl Plan {
                 tick: self.since,
             };
             match effects::effect(a) {
+                effects::Effect::Excavate => {
+                    if !matches!(self.steps.last(), Some(Step::Do(Fill))) {
+                        return false;
+                    }
+                    excavation = Some(at);
+                }
+                _ if a == Fill => {
+                    if excavation.is_none() && r.body.earth.is_none()
+                        || excavation.is_some_and(|p| drainage::same_patch(p, at))
+                    {
+                        return false;
+                    }
+                }
                 effects::Effect::Residence => {
                     let house = at.cell(cols);
                     if home == Some(house)

@@ -16,6 +16,9 @@ impl Human {
         if tick < self.ready_at {
             return Err("busy");
         }
+        if !self.allows_load(action) {
+            return Err("hands_full");
+        }
         Ok(())
     }
 
@@ -44,7 +47,7 @@ impl Human {
     // Amounts, not reservations. Both the load and the physical stock
     // can change between a forecast and the actual transfer.
     pub(in crate::town) fn withdrawal(&self, stock: u16) -> u16 {
-        if self.carrying == 0 {
+        if self.carrying == 0 && self.earth.is_none() {
             self.capacity.min(stock)
         } else {
             0

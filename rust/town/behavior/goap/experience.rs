@@ -31,7 +31,12 @@ fn local_work(action: Action) -> bool {
 
 impl Entry {
     fn applies(&self, action: Action, at: Point) -> bool {
-        self.action == action && self.at.distance_squared(at) <= REACH.powi(2)
+        self.action == action
+            && if action.earthwork() {
+                drainage::same_patch(self.at, at)
+            } else {
+                self.at.distance_squared(at) <= REACH.powi(2)
+            }
     }
 }
 
@@ -78,6 +83,7 @@ impl Experience {
             && self.entries.iter().enumerate().all(|(i, e)| {
                 local_work(e.action)
                     && (e.action != DigDrain || version >= 28)
+                    && (!e.action.earthwork() || version >= 29)
                     && bounds.contains(&e.at.x)
                     && bounds.contains(&e.at.y)
                     && (1..=tick).contains(&e.tick)

@@ -487,7 +487,9 @@ impl Resident {
             if (1..=(distance / 10.).ceil() as u32)
                 .any(|k| danger_at(s, at.toward(p, 10. * f64::from(k))))
             {
-                let Some(under) = safety::crossing(s, at, p, self.body.exposure.air) else {
+                let Some(under) =
+                    safety::crossing(s, at, p, self.body.exposure.air, self.body.earth.is_some())
+                else {
                     continue;
                 };
                 score -= 35 + 2 * i32::from(under);

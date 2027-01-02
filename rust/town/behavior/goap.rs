@@ -55,8 +55,8 @@ fn purpose(a: Action) -> Option<Goal> {
         Weave | Practice => Goal::Craft,
         Exercise => Goal::Fitness,
         Store | Feed | DryFood => Goal::Stores,
-        BuildHut | BuildField | BuildDepot | Construct | DigDrain | Settle | BuildRack
-        | Furnish => Goal::Build,
+        BuildHut | BuildField | BuildDepot | Construct | DigDrain | Dig | Fill | Tamp | Settle
+        | BuildRack | Furnish => Goal::Build,
         Shelter => Goal::Shelter,
         Hunt | Drive | LeaveFood | Treat | SortSeed | SowBeans | SowTurnip | Compost | Water
         | Harvest | Process | Sell | TakeDry | UnloadRack | Buy | Take | Pickup | Clip | Forage => {
@@ -423,21 +423,20 @@ impl Town {
         let at = r.motion.position;
         let now = self.stores.weather_at(s, &r.body, at, tick);
         let next = plan.steps[0];
+        let delivering =
+            r.body.earth.is_some() && matches!(plan.steps.last(), Some(Step::Do(Fill)));
         let visit = plan
             .peer
             .filter(|_| matches!(plan.steps.get(1), Some(Step::Do(Chat | Comfort))));
         let interrupt = r.order.is_some()
             || danger_at(s, at)
-            || matches!(next, Step::Do(DigDrain))
-                && self
-                    .decision(s, tick, index)
-                    .drain_bid(at.cell(s.cols))
-                    .is_none()
+            || next.action().earthwork() && !self.decision(s, tick, index).useful_earthwork(plan)
             || plan.goal == Goal::Relocate
                 && matches!(next, Step::Do(Settle))
                 && sample(s, travel::at(at.cell(s.cols), s.cols)).depth >= 10
             || tick >= plan.since + CYCLE
             || tick > plan.since
+                && !delivering
                 && ((plan.goal != Goal::Meal && r.body.hunger >= 5)
                     || (!matches!(
                         plan.goal,

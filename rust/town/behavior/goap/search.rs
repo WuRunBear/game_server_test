@@ -51,7 +51,7 @@ impl Node {
     }
 }
 
-fn travel(d: &Decision<'_>, from: Point, at: Point) -> Option<(u64, i32)> {
+fn travel(d: &Decision<'_>, from: Point, at: Point, loaded: bool) -> Option<(u64, i32)> {
     if from == at {
         return Some((0, 0));
     }
@@ -68,7 +68,9 @@ fn travel(d: &Decision<'_>, from: Point, at: Point) -> Option<(u64, i32)> {
         }
         depth = depth.max(here.depth);
     }
-    let ticks = (distance / (HUMAN_STEP * crate::environment::speed(depth))).ceil() as u64 + 1;
+    let pace = crate::environment::pace(d.s.grade(from, at), loaded);
+    let ticks =
+        (distance / (HUMAN_STEP * crate::environment::speed(depth) * pace)).ceil() as u64 + 1;
     Some((
         ticks,
         d.remembered_risk(at) / 2 + i32::from(depth) + ticks as i32 / 5,
@@ -82,7 +84,7 @@ pub(super) fn toward_place(d: &Decision<'_>, target: Point, benefit: i32) -> Opt
     if benefit <= 8 || d.remembered_risk(to) >= 60 || !land(d.s, to.cell(d.s.cols)) {
         return None;
     }
-    let (cost, risk) = travel(d, from, to)?;
+    let (cost, risk) = travel(d, from, to, d.r.body.earth.is_some())?;
     let assessment = Assessment {
         benefit,
         risk,
@@ -120,7 +122,7 @@ pub(super) fn scout(d: &Decision<'_>, heading: Point, avoid: Point) -> Option<Pl
             {
                 return None;
             }
-            let (cost, risk) = travel(d, from, to)?;
+            let (cost, risk) = travel(d, from, to, d.r.body.earth.is_some())?;
             let rise = (i32::from(d.s.cells[i][0]) - height).clamp(-6, 6);
             let benefit = 70 + rise * 2 - heading.distance_squared(to).sqrt() as i32 / 14;
             let assessment = Assessment {
@@ -182,10 +184,10 @@ pub(super) fn solve(d: &Decision<'_>, ops: &[Opportunity], outside: i32) -> Opti
                 continue;
             }
             let at = op.at.unwrap_or(state.at);
-            let Some((trip, risk)) = travel(d, node.state.at, at) else {
+            let Some((trip, risk)) = travel(d, node.state.at, at, state.earth.is_some()) else {
                 continue;
             };
-            state.arrive(at, &mut shadow);
+            state.arrive(d.s, at, &mut shadow);
             let Some(duration) = shadow.duration(a) else {
                 continue;
             };

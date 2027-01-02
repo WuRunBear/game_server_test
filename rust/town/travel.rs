@@ -5,6 +5,13 @@ use crate::environment::{sample, speed};
 use crate::motion::Point;
 use serde::{Deserialize, Serialize};
 
+// Planning a crossing and moving must agree on the next footfall.
+pub(super) fn footfall(s: &EcologySave, at: Point, goal: Point, pace: f64, depth: u8) -> Point {
+    let step = pace * speed(depth);
+    let grade = s.grade(at, at.toward(goal, step));
+    at.toward(goal, step * crate::environment::pace(grade, false))
+}
+
 pub(super) fn center(cell: usize) -> Point {
     at(cell, COLS)
 }
@@ -69,7 +76,7 @@ impl Motion {
     pub fn advance(&mut self, s: &EcologySave, cell: &mut usize, pace: f64) -> bool {
         let Some(goal) = self.goal else { return true };
         let here = sample(s, self.position);
-        let next = self.position.toward(goal, pace * speed(here.depth));
+        let next = footfall(s, self.position, goal, pace, here.depth);
         if sample(s, goal).burning || (!here.burning && sample(s, next).burning) {
             self.goal = None;
             return false;

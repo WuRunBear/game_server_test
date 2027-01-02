@@ -258,7 +258,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=28, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=29, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
@@ -277,6 +277,25 @@ impl TownSave {
         eco.enable_life(true, tick % CYCLE)?;
         let mut t = self.settlement;
         eco.state.pioneer = t.stores.scattered();
+        // Even counting every current body as present since founding, a
+        // worker cannot finish more jobs than the fastest action allows.
+        let shortest = [Action::Dig, Action::Fill, Action::Tamp]
+            .into_iter()
+            .filter_map(Action::duration)
+            .min()
+            .unwrap();
+        let actors = (t.residents.len() + t.visitors.len()) as u64;
+        if !eco.state.check_earth(
+            self.version >= 29,
+            (tick / shortest).saturating_mul(actors),
+            t.residents
+                .iter()
+                .map(|r| &r.body)
+                .chain(t.visitors.values())
+                .filter_map(|b| b.earth),
+        ) {
+            return Err("invalid soil inventory or topography".into());
+        }
         t.restore_drainage(&mut eco.state, self.version, tick)?;
         let s = &eco.state;
         if (self.version >= 18) != t.stores.scattered()
@@ -397,6 +416,7 @@ impl TownSave {
                 .any(|a| {
                     !t.stores.gardens.permits(a, self.version)
                         || (self.version < 28 && a == Action::DigDrain)
+                        || (self.version < 29 && a.earthwork())
                 })
                 || !r.body.mind.valid(tick, count, Some(index), s.cols)
                 || r.body
@@ -545,7 +565,7 @@ impl Town {
     pub(crate) fn save(&self, mut ecology: EcologySave) -> TownSave {
         ecology.pioneer = false;
         TownSave {
-            version: if self.stores.scattered() { 28 } else { 17 },
+            version: if self.stores.scattered() { 29 } else { 17 },
             ecology,
             settlement: self.clone(),
         }

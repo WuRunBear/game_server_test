@@ -198,7 +198,11 @@ impl Decision<'_> {
             .map(|i| Intent::new(Shelter, i))
     }
     fn choices(&self) -> Vec<Intent> {
-        let mut choices: Vec<_> = LOCAL.into_iter().filter_map(|a| self.local(a)).collect();
+        let mut choices: Vec<_> = LOCAL
+            .into_iter()
+            .filter(|&a| a != DigDrain)
+            .filter_map(|a| self.local(a))
+            .collect();
         if !self.danger() {
             if self.stores.enabled(SupplyPolicy::Weather)
                 && self.local_weather().rain > 0
@@ -248,7 +252,12 @@ impl Decision<'_> {
     // from the body and take the first reachable strip of safe ground.
     fn escape(&self) -> Option<Point> {
         if self.r.outlook.is_some() && sample(self.s, self.r.motion.position).depth > DEEP {
-            return safety::bank(self.s, self.r.motion.position, self.r.body.exposure.air);
+            return safety::bank(
+                self.s,
+                self.r.motion.position,
+                self.r.body.exposure.air,
+                self.r.body.earth.is_some(),
+            );
         }
         refuge(
             self.s,
@@ -670,12 +679,16 @@ impl Decision<'_> {
 impl Resident {
     pub(super) fn walk(&mut self, s: &EcologySave) {
         let old = self.motion.position;
-        if !self.motion.advance(s, &mut self.cell, HUMAN_STEP) {
+        if !self.motion.advance(
+            s,
+            &mut self.cell,
+            HUMAN_STEP * crate::environment::pace(0., self.body.earth.is_some()),
+        ) {
             self.activity = Blocked;
             self.plan = None;
             return;
         }
-        self.body.travel(old, self.motion.position);
+        self.body.travel_ground(old, self.motion.position, s);
         if self.motion.goal.is_none() && self.plan.is_none() {
             self.activity = Idle;
         }
@@ -742,10 +755,10 @@ impl Town {
             return None;
         }
         let nearby:Vec<_>=visible(r.motion.position,s.cols).map(|i|json!({
-            "cellId":format!("h{i}"),"grass":s.cells[i][2],"rainNow":self.rain_now(s,i,tick),"covered":self.stores.covered_site(i),
+            "cellId":format!("h{i}"),"ground":s.fine.as_ref().filter(|_|s.pioneer).map(|g|g.layers(s,i)),"grass":s.cells[i][2],"rainNow":self.rain_now(s,i,tick),"covered":self.stores.covered_site(i),
             "ripe":self.stores.gardens.ripe_at(i),"dryFood":self.stores.rack_ready(i),"drying":self.stores.rack_drying(i),"burning":s.burn_age[i]==1,"surface":s.cells[i][4]
         })).collect();
-        let mut observation = json!({"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
+        let mut observation = json!({"earth":r.body.earth,"ground":s.earth_at(r.motion.position),"day":s.day,"actor":format!("resident-{}",index+1),"offer":null,
             "needs":r.body.needs.view(daily::Style::new(s.seed,index as u64)),
             "companions":self.residents.iter().enumerate().filter(|(j,other)| *j!=index && other.body.alive() && in_sight(r.motion.position,other.motion.position))
                 .map(|(j,other)|json!({"actor":format!("resident-{}",j+1),"x":other.motion.position.x,"y":other.motion.position.y,"activity":other.activity,"hungry":other.body.hunger>=6,"cellId":format!("h{}",other.cell)})).collect::<Vec<_>>(),

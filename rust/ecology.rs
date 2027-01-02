@@ -264,7 +264,11 @@ impl Ecology {
         day: u64,
         saved: Option<EcologySave>,
     ) -> Result<Self, String> {
-        Self::initialize(seed, cols, day, saved, false, 0)
+        let eco = Self::initialize(seed, cols, day, saved, false, 0)?;
+        if !eco.state.check_earth(false, 0, std::iter::empty()) {
+            return Err("unexpected town soil or surface water outside a town".into());
+        }
+        Ok(eco)
     }
 
     pub(crate) fn new_pioneer_island(seed: u32, cols: usize) -> Result<Self, String> {

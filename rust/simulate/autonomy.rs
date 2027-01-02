@@ -97,6 +97,10 @@ const GROUPS: &[(&str, &[&str])] = &[
     ),
     ("autonomy", &["placeReports", "workResumed", "workJoined"]),
     (
+        "earthworks",
+        &["dug", "filled", "tamped", "carried", "changed"],
+    ),
+    (
         "drainage",
         &["ditches", "deepened", "moved", "sea", "retained", "seeped"],
     ),

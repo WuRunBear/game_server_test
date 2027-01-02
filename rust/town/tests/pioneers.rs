@@ -7,7 +7,50 @@ fn open() -> World {
 }
 
 #[test]
-fn drainage_is_visible_to_both_controllers_and_finishes_offline() {
+fn an_external_controller_can_choose_an_actual_cut_but_cannot_create_soil() {
+    let mut world = open();
+    let (index, actor, view) = (1..=300)
+        .find_map(|n| {
+            let id = format!("resident-{n}");
+            let seen = world.observe_actor(&id, false)?;
+            seen["choices"]
+                .as_array()?
+                .iter()
+                .any(|a| a["action"] == "dig")
+                .then_some((n - 1, id, seen))
+        })
+        .unwrap();
+    let options = view["choices"].as_array().unwrap();
+    assert!(
+        options
+            .iter()
+            .all(|a| a["action"] != "fill" && a["action"] != "digdrain")
+    );
+    let cut = options.iter().find(|a| a["action"] == "dig").unwrap();
+    let mut fake = cut.clone();
+    fake["action"] = serde_json::json!("fill");
+    assert!(!world.submit_actor(&actor, 0, &fake));
+    assert!(world.submit_actor(&actor, 0, cut));
+    let point = crate::motion::Point {
+        x: view["x"].as_f64().unwrap(),
+        y: view["y"].as_f64().unwrap(),
+    };
+    let start = u64::from(settlement(&world).residents[index].reconsider).max(1);
+    world.advance_empty(start + 100).unwrap();
+    let ground = world.ecology().unwrap().earth_at(point).unwrap();
+    assert_eq!(
+        i64::from(ground.height),
+        view["ground"]["height"].as_i64().unwrap() - 4
+    );
+    let r = &settlement(&world).residents[index];
+    assert_eq!(
+        r.body.earth.unwrap().clay,
+        u8::try_from(view["ground"]["clay"].as_u64().unwrap()).unwrap()
+    );
+}
+
+#[test]
+fn excavation_is_visible_to_both_controllers_and_finishes_offline() {
     let mut w = open();
     let (id, key) = w.connect(None).unwrap();
     let (view, me) = w.project(&id).unwrap();
@@ -19,12 +62,14 @@ fn drainage_is_visible_to_both_controllers_and_finishes_offline() {
         .find(|p| p["id"] == target)
         .unwrap();
     assert!(site["ditchTo"].is_string() && site.get("ditch").is_none());
-    assert_eq!(me["actionTargets"]["digdrain"], target);
-    assert_eq!(w.act(&id, 1, "digdrain", target, None), "started");
-    assert_eq!(w.act(&id, 2, "cancel", "", None), "ok");
-    assert_eq!(w.act(&id, 3, "digdrain", target, None), "started");
+    assert!(me["actionTargets"].get("digdrain").is_none());
+    assert_eq!(w.act(&id, 1, "digdrain", target, None), "invalid_action");
+    assert_eq!(me["actionTargets"]["dig"], target);
+    assert_eq!(w.act(&id, 2, "dig", target, None), "started");
+    assert_eq!(w.act(&id, 3, "cancel", "", None), "ok");
+    assert_eq!(w.act(&id, 4, "dig", target, None), "started");
     w.disconnect(&id);
-    w.advance_empty(139).unwrap();
+    w.advance_empty(99).unwrap();
     let restore = |w: &World| {
         let bytes = serde_json::to_vec(&w.save()).unwrap();
         World::open(
@@ -50,13 +95,10 @@ fn drainage_is_visible_to_both_controllers_and_finishes_offline() {
         .iter()
         .find(|p| p["id"] == target)
         .unwrap();
-    assert_eq!(after["ditch"]["dugAt"], 140);
+    assert_eq!(after["ground"]["delta"][10], -4);
     assert_eq!(after["ditchTo"], site["ditchTo"]);
-    assert_eq!(me["stamina"], 7);
-    assert_eq!(
-        resumed.act(&id, 1, "digdrain", target, None),
-        "ditch_exists"
-    );
+    assert_eq!(me["stamina"], 8);
+    assert_eq!(resumed.act(&id, 1, "dig", target, None), "hands_full");
 }
 
 #[test]
@@ -134,8 +176,10 @@ fn pioneers_arrive_as_individuals_without_inheriting_a_village() {
     let ai = w.observe_actor("resident-300", false).unwrap();
     assert!(ai["home"].is_null() && ai["homeFood"].is_null() && ai["market"].is_null());
     let saved = t.save(s.clone());
-    assert_eq!(saved.version, 28);
+    assert_eq!(saved.version, 29);
     let mut legacy = saved.clone();
+    legacy.version = 28;
+    assert!(legacy.clone().restore(s.seed, 0, &[]).unwrap().1 == *t);
     legacy.version = 27;
     assert!(legacy.clone().restore(s.seed, 0, &[]).unwrap().1 == *t);
     legacy.version = 26;
@@ -265,8 +309,8 @@ fn pioneers_harvest_build_and_move_in_without_a_controller() {
         }
     }
     let c = w.town_census().unwrap();
-    assert!(c["drainage"]["ditches"].as_u64().unwrap() > 0);
-    assert!(c["drainage"]["seeped"].as_u64().unwrap() > 0);
+    assert!(c["earthworks"]["dug"].as_u64().unwrap() > 0);
+    assert!(c["earthworks"]["filled"].as_u64().unwrap() > 0);
     assert!(
         c["construction"]["huts"].as_u64().unwrap() > 0
             && c["construction"]["moves"].as_u64().unwrap() > 0
@@ -416,7 +460,7 @@ fn one_bite_one_feeder_even_if_two_orders_race_and_a_guest_moves() {
         t.act(&mut s, 0, "visitor", a.at, "offer", &target),
         "started"
     );
-    t.traveled("visitor", 1, a.at, a.at.steer(1., 0., 3.));
+    t.traveled("visitor", 1, a.at, a.at.steer(1., 0., 3.), &s);
     assert!(t.visitors["visitor"].working.is_none());
     assert_eq!(t.visitors["visitor"].carrying, 2);
     for i in 0..2 {
