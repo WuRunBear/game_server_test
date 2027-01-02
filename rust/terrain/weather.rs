@@ -116,6 +116,12 @@ pub(crate) struct WaterDay {
     runoff: Vec<u8>,
     evaporation: u64,
     overflow: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) outfall: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 impl WaterDay {
@@ -128,6 +134,7 @@ impl WaterDay {
             runoff: vec![0; s.cells.len()],
             evaporation: 0,
             overflow: 0,
+            outfall: 0,
         }
     }
 
@@ -152,6 +159,7 @@ impl WaterDay {
         let last = Storm::new(s.seed, d, end);
         self.evaporation <= intervals * land
             && self.overflow <= 8 * intervals * land
+            && self.outfall <= intervals * land
             && (0..n).all(|i| {
                 if s.cells[i][0] == 0 {
                     return self.captured[i] == 0 && self.drainage[i] == 0 && self.runoff[i] == 0;
@@ -170,6 +178,7 @@ impl WaterDay {
         s: &mut EcologySave,
         tick: u64,
         mut capture: impl FnMut(usize, u8) -> u8,
+        channels: impl FnOnce(&mut EcologySave, &mut [u16]) -> u64,
     ) {
         let d = s.day + 1;
         let first = (self.through % CYCLE) as u32;
@@ -266,6 +275,7 @@ impl WaterDay {
             }
             s.cells[i][4] = surface as u8;
         }
+        self.outfall += channels(s, &mut t.runoff);
         for &i in &t.land {
             let depth = u16::from(s.cells[i][4]) + t.runoff[i];
             self.overflow += u64::from(depth.saturating_sub(100));
@@ -278,6 +288,7 @@ impl WaterDay {
         t.flows = Flows {
             evaporation: self.evaporation,
             overflow: self.overflow,
+            discharge: self.outfall,
             ..Flows::default()
         };
         if let Some(life) = &mut s.rooted {
@@ -395,8 +406,8 @@ mod tests {
         let (rise, set) = daylight(0);
         for tick in (PULSE..=CYCLE).step_by(PULSE as usize) {
             let evaporated = one.evaporation;
-            one.pulse(&mut a.terrain, &mut a.state, tick, |_, n| n);
-            two.pulse(&mut b.terrain, &mut b.state, tick, |_, n| n);
+            one.pulse(&mut a.terrain, &mut a.state, tick, |_, n| n, |_, _| 0);
+            two.pulse(&mut b.terrain, &mut b.state, tick, |_, n| n, |_, _| 0);
             if tick <= rise || tick - PULSE >= set {
                 assert_eq!(one.evaporation, evaporated);
             }
@@ -460,7 +471,7 @@ mod tests {
             expected += u64::from(budget - storm.sample(eco.state.cols, i, start as u32, budget).0);
         }
         for tick in (start + 1..=CYCLE).filter(|t| t.is_multiple_of(PULSE)) {
-            w.pulse(&mut eco.terrain, &mut eco.state, tick, |_, _| 0);
+            w.pulse(&mut eco.terrain, &mut eco.state, tick, |_, _| 0, |_, _| 0);
         }
         eco.weather_dawn(w);
         let f = eco.terrain.flows;

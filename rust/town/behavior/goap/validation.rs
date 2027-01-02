@@ -50,6 +50,7 @@ impl Plan {
                 || purpose(a).is_none()
                 || !changes.include(a)
                 || more && !search::preparation(a)
+                || a == DigDrain && version < 28
                 || version < 24 && more && a == UnloadRack
                 || version < 23 && more && matches!(a, Take | Settle) && self.goal != Goal::Relocate
             {

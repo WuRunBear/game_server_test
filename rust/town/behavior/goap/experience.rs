@@ -72,11 +72,12 @@ impl Experience {
         }
     }
 
-    pub(super) fn valid(&self, tick: u64, cols: usize) -> bool {
+    pub(super) fn valid(&self, tick: u64, cols: usize, version: u8) -> bool {
         let bounds = 0.0..cols as f64 * 100.;
         self.entries.len() <= CAPACITY
             && self.entries.iter().enumerate().all(|(i, e)| {
                 local_work(e.action)
+                    && (e.action != DigDrain || version >= 28)
                     && bounds.contains(&e.at.x)
                     && bounds.contains(&e.at.y)
                     && (1..=tick).contains(&e.tick)
@@ -123,7 +124,7 @@ mod tests {
             history.view(),
             json!([{"action":"take","tick":200,"ok":true,"x":110.,"y":150.}])
         );
-        assert!(history.valid(200, 32));
+        assert!(history.valid(200, 32, 28));
         let copy: Experience =
             serde_json::from_slice(&serde_json::to_vec(&history).unwrap()).unwrap();
         assert_eq!(copy, history);
@@ -143,18 +144,18 @@ mod tests {
         }
         assert_eq!(history.entries.len(), CAPACITY);
         assert_eq!(history.adjustment(Clip, HERE, 1000), 0);
-        assert!(history.valid(1000, 32));
-        assert!(!history.valid(900, 32));
-        assert!(!history.valid(1000, 4));
+        assert!(history.valid(1000, 32, 28));
+        assert!(!history.valid(900, 32, 28));
+        assert!(!history.valid(1000, 4, 28));
         let first = history.entries[0];
         history.entries[1].at = first.at;
-        assert!(!history.valid(1000, 32));
+        assert!(!history.valid(1000, 32, 28));
         history.entries[1].action = Take;
-        assert!(history.valid(1000, 32));
+        assert!(history.valid(1000, 32, 28));
         history.entries[1].tick = first.tick;
-        assert!(!history.valid(1000, 32));
+        assert!(!history.valid(1000, 32, 28));
         history.entries[1].tick -= 110;
         history.entries[1].action = Walk;
-        assert!(!history.valid(1000, 32));
+        assert!(!history.valid(1000, 32, 28));
     }
 }

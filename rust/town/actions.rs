@@ -25,6 +25,7 @@ pub(super) enum Action {
     BuildHut,
     BuildField,
     BuildDepot,
+    DigDrain,
     Construct,
     Settle,
     BuildRack,
@@ -62,10 +63,10 @@ pub(super) enum Action {
     Idle,
 }
 use Action::*;
-pub(super) const LOCAL: [Action; 40] = [
-    Shelter, BuildHut, BuildField, BuildDepot, Construct, Settle, Eat, Forage, Clip, SortSeed,
-    SowBeans, SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash, Feed, Store, Take, Rest,
-    Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat, BuildRack, DryFood, TakeDry,
+pub(super) const LOCAL: [Action; 41] = [
+    Shelter, BuildHut, BuildField, BuildDepot, DigDrain, Construct, Settle, Eat, Forage, Clip,
+    SortSeed, SowBeans, SowTurnip, Harvest, Compost, Water, Play, Unwind, Wash, Feed, Store, Take,
+    Rest, Sleep, Weave, Furnish, Sell, Buy, Process, Steal, Treat, BuildRack, DryFood, TakeDry,
     UnloadRack, LeaveFood, Pickup, Chat, Comfort, Practice, Exercise,
 ];
 
@@ -75,7 +76,7 @@ impl Action {
             Eat | Treat | Wash | Shelter => Some(60),
             Play | Exercise => Some(90),
             Unwind | Comfort => Some(80),
-            BuildHut | BuildField | BuildDepot | Construct => Some(140),
+            BuildHut | BuildField | BuildDepot | DigDrain | Construct => Some(140),
             Settle => Some(80),
             Weave | Furnish | BuildRack => Some(120),
             LeaveFood | Pickup | Offer => Some(30),
@@ -373,6 +374,7 @@ impl Human {
                 }) && version >= 8
                     && self.alive()
                     && (version >= 15 || !w.action.construction())
+                    && (version >= 28 || w.action != DigDrain)
                     && (version >= 20 || !w.action.pursuit())
                     && w.started_at <= tick
                     && tick < w.ends_at
@@ -387,6 +389,9 @@ impl Human {
             && self.last_action.as_ref().is_none_or(|a| {
                 version >= 8
                     && (version >= 15 || !a.action.construction())
+                    && (version >= 28 || a.action != DigDrain)
+                    && (!matches!(a.code.as_str(), "no_outlet" | "ditch_exists")
+                        || a.action == DigDrain)
                     && (version >= 19 || !a.action.contact())
                     && (version >= 20 || !a.action.pursuit())
                     && a.action.duration().is_some()
@@ -421,6 +426,8 @@ impl Human {
                             | "no_roof"
                             | "occupied"
                             | "no_site"
+                            | "no_outlet"
+                            | "ditch_exists"
                             | "no_space"
                             | "poor"
                             | "no_material"
@@ -683,6 +690,9 @@ impl Access {
                 deposit(s, self.position.cell(self.cols), amount);
             }
             LeaveFood | Pickup => self.portion(s, stores, b, action)?,
+            DigDrain => stores
+                .drains
+                .dig(s, self.position.cell(self.cols), self.tick, b),
             a if a.construction() => self.build(stores, b, a),
             a if a.preserving() => self.rack(s, stores, b, a)?,
             a if a.daily() => self.daily_finish(s, stores, b, a)?,

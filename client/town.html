@@ -446,6 +446,11 @@ dialog span{font-size:13px;color:#c5d7c9}
 #sight{color:#265b49}
 #probe{margin-left:auto;font-variant-numeric:tabular-nums}
 #probe.danger{font-weight:bold;color:#a23e1d}
+#ditchKey:not([hidden]){display:flex;align-items:center;gap:3px 12px;flex-wrap:wrap;flex-basis:100%}
+#ditchKey b{color:#fff;background:#163949;padding:1px 7px;border-radius:4px;font-weight:500}
+#ditchKey em{color:#71f7ff;font-style:normal}
+#ditchKey strong{color:#ffb468}
+#ditchTotals{margin-left:auto}
 #breath{position:absolute;top:10px;left:50%;transform:translateX(-50%);pointer-events:none;z-index:4;background:#0b3f57ed;border-radius:8px;border:1px solid #9adae8;color:white;padding:7px 12px;max-width:96%;width:max-content;font-size:13px;font-weight:bold}
 #breath.urgent{background:#872907ed;border-color:#ffd286}
 #actors .entity.wet:before{box-shadow:0 2px 1px #64e9ff}
@@ -560,6 +565,8 @@ body:not(.watching) #coordinates {display:none}
 #animalTools small {display:block;margin:3px 0;color:#335744}
 #buildTools {margin-top:8px;padding:7px 8px;border-radius:6px;background:#f4f1df}
 #buildTools small {display:block;font-size:12px}
+#drainTools {margin-top:7px;padding-top:6px;border-top:1px solid #dbd8bf}
+#drainTools .actions {margin-top:5px}
 #buildActions:not([hidden]) {margin-top:5px}
 @media(max-width:600px) {
   #dayControls #days {min-width:55%}
@@ -733,6 +740,10 @@ body.wide-map article #map~*{display:none!important}
         <span id="rampKey"><span id="low"></span><i id="ramp"></i><span id="high"></span></span>
         <span id="biomeKey" hidden title="根据当前水深、树冠、地势、草量和水分归类，环境变化时分布也会改变"></span>
         <span id="probe"></span>
+        <div id="ditchKey" hidden>
+          <b>近处沟向　<em>→ 可排</em>　<strong>⊣ 受阻</strong>　⇢ 水浅　<span style="color:#abea89">→ 蓄水</span></b>
+          <span id="ditchTotals"></span>
+        </div>
       </div>
       <div id="clock" title="今日进度"><div id="elapsed" style="width:0%"></div></div>
       <div id="map" tabindex="0" role="application" aria-label="小镇环境，方向键移动，Esc 停止">
@@ -996,6 +1007,13 @@ body.wide-map article #map~*{display:none!important}
           <b>营建</b>
           <small id="buildHint"></small>
           <div class="actions" id="buildActions" aria-label="建造"></div>
+          <div id="drainTools" hidden>
+            <small id="ditchHint"></small>
+            <div class="actions" id="drainActions" aria-label="排水">
+              <button id="ditchMap" type="button">看沟向</button>
+              <button id="ditchCenter" type="button" title="直线走到脚下这片地的中心，请留意沿途深水">走到中心</button>
+            </div>
+          </div>
         </div>
         <p id="farmHere" hidden></p>
         <small id="rackHere"></small>
@@ -1072,7 +1090,8 @@ const buildActions = {
   builddepot:['建粮站','带鲜草去可用空地，建造可以共同存取的粮站。'],
   construct:['续建','带鲜草到工地接续施工，其他人也可出力。']
 };
-const extraActions = {...farmActions,...dailyActions,...portionActions,...buildActions};
+const extraActions = {...farmActions,...dailyActions,...portionActions,...buildActions,
+  digdrain:['挖排水沟','年满 12 岁，在本地中心 45 以内开沟。消耗 3 体力，耗时 140 步，无需鲜草。挖土垫高中间，沟口一侧的积水会加深。沟先蓄水下渗，半满后有落差才向邻地排水。蓄满过的沟可再加深一次。脚下或中心起火、淹入深水时无法施工。']};
 const interactions={offer:'递草',drive:'驱赶',hunt:'捕猎'};
 const encounters={approach:'靠近递草者',offer:'接受投喂',refused:'递草未成',hunt:'猎获',missed:'捕猎落空',drive:'驱赶',bitten:'反咬伤人',flee:'受惊逃离',follow:'跟随',adopt:'随人安家',foxFlee:'避开人群',chase:'追逐家禽',pounce:'扑向家禽',killBird:'捕获家禽',crop:'啃食作物',scraps:'吃掉地上食物'};
 const actions = {...interactions,forage:'采集', eat:'进食', store:'存粮', take:'取粮', feed:'添草', rest:'休息', sleep:'睡觉',weave:'编篮',furnish:'铺床',treat:'护理',process:'加工',sell:'卖鲜草',buy:'买口粮',steal:'偷取口粮',
@@ -1113,6 +1132,7 @@ const errors = {
   not_on_land:'请先回到陆地。', invalid_action:'当前无法进行这项行动。'
 };
 const actionErrors={
+  digdrain:{no_outlet:'附近没有可开挖的出口。',ditch_exists:'这里已经有排水沟了。',no_site:'请靠近本地中心 45 以内。'},
   shelter:{no_roof:'请先走到住宅、草屋、粮仓或粮站中心 30 以内。工地和农园无法挡雨。'},
   wash:{no_water:'请前往有蓄水的菜园或安全浅水。'},
   buildrack:{equipped:'这里已经有晒架。',no_material:'搭晒架需要 4 点鲜草。'},
@@ -1436,6 +1456,7 @@ function clearMap() {
   stop();
   cursor=null;
   $('actions').hidden=false;
+  $('drainTools').hidden=$('ditchKey').hidden=true;
   $('myWork').hidden=true;
   $('breath').hidden=true;
   $('newVisitor').hidden=true;
@@ -1643,7 +1664,7 @@ function enterTown(mode) {
     // Don't pan through an area that the server has never sent.
     if(shifted && camera && Math.hypot(viewpoint.x-camera.x,viewpoint.y-camera.y)>95)resetMotion();
     if(personal && previousWork!==personal.working?.startedAt)renderActions();
-    const townChanged=m.game?.settlements || m.game?.construction || m.game?.unhoused!=null;
+    const townChanged=m.game?.settlements || m.game?.construction || m.game?.drainage || m.game?.unhoused!=null;
     schedulePaint(previousTick,m.type!=='delta' || shifted || !camera || !!(m.entities || m.players || m.self || m.atlas || m.atlasDelta || townChanged));
     if (!watching) drive();
   };
@@ -2148,6 +2169,28 @@ function localGround(x,y) {
 }
 const coords=e=>Math.round(e.x)+'，'+Math.round(e.y);
 const waterLevel=d=>d>snapshot.game.state.deepAbove?'深水':d?'浅水':'干地';
+// Only local habitat observations contain engineered outlets. Never infer
+// these from slope, natural runoff or the distant survey.
+function ditchOutlet(p){
+  const i=Number(p.ditchTo.slice(1)),cols=snapshot.game.state.cols;
+  return {x:(i%cols)*100+50,y:Math.floor(i/cols)*100+50};
+}
+function ditchInfo(p){
+  if(p?.ditchTo===undefined)return '';
+  if(!p.ditchTo)return '邻地太高，无法开沟';
+  const out=ditchOutlet(p),dir=out.x>p.x?'东':out.x<p.x?'西':out.y>p.y?'南':'北';
+  const to='向'+dir+(p.ditchSea?'入海':'排至（'+coords(out)+'）');
+  if(!p.ditch)return '可开沟'+to;
+  const state={dry:'水浅停排',filling:'蓄水中',blocked:'下游水高，排水受阻',flowing:'可排水'}[p.ditch.state];
+  return (p.ditch.deepenedAt?'已加深 · ':p.ditch.canDeepen?'曾蓄满，可加深 · ':'')+'中心垫高 · 排水沟'+to+' · '+state+' · 沟内 '+p.ditch.stored+'/'+p.ditch.capacity+' · 累计下渗 '+p.ditch.seeped+'，外排 '+p.ditch.moved;
+}
+function drainageLegend(summary){
+  const option=$('surfaceMode').querySelector('[value="depth"]');
+  const label=summary?'积水与排水沟':'积水深度';
+  if(option.textContent!==label)option.textContent=label;
+  $('ditchKey').hidden=!summary || $('surfaceMode').value!=='depth';
+  if(!$('ditchKey').hidden)text('ditchTotals','全岛 '+summary.ditches+' 条沟（加深 '+summary.deepened+'） · 现蓄 '+summary.retained+' · 累计下渗 '+summary.seeped+'，外排 '+summary.moved+'（入海 '+summary.sea+'）');
+}
 function readGround() {
   if(!viewpoint || !camera)return;
   const p=cursor?{x:camera.x+cursor.dx/scale,y:camera.y+cursor.dy/scale}:observer?camera:viewpoint;
@@ -2161,7 +2204,9 @@ function readGround() {
   const info=g?[g.sea?'海面':local?biome(local,g.depth):g.burning?'火场':waterLevel(g.depth),g.depth?'水深 '+g.depth:null,
     cursor && rainAt(p)!=null && rainText(rainAt(p)),
     !g.sea && '养分 '+g.minerals,!g.sea && '土壤水 '+g.water,deep && !observer && '有溺水风险'].filter(Boolean).join(' · '):coarse;
-  text('probe',(cursor?'指向':observer?'镜头':'脚下')+' ('+coords(p)+')　'+info);
+  const ditch=$('surfaceMode').value==='depth' && ditchInfo(local);
+  const reading=ditch?(deep && !observer?'有溺水风险 · ':'')+'水深 '+g.depth+' · 区域积水 '+local.surface+' · '+ditch:info;
+  text('probe',(cursor?'指向':observer?'镜头':'脚下')+' ('+coords(p)+')　'+reading);
   $('probe').classList.toggle('danger',!!deep && !observer);
 }
 function showExposure() {
@@ -2462,12 +2507,37 @@ function paintSurvey(){
     g.fillRect(x-w,y-w,w*2,w*2);
   }
 }
+function paintDitches(g,surroundings,depth){
+  for(const p of surroundings){
+    if(!p.ditch || !p.ditchTo)continue;
+    const out=ditchOutlet(p),blocked=p.ditch.state==='blocked',dry=p.ditch.state==='dry';
+    g.save();
+    g.translate(p.x*unit/100,p.y*unit/100);
+    g.rotate(Math.atan2(out.y-p.y,out.x-p.x));
+    // Offset the two banks so opposing cuts remain distinguishable.
+    g.translate(0,4);
+    g.strokeStyle=depth?'#163949':'#5b482c';
+    g.lineWidth=depth?5:3;
+    g.beginPath();
+    g.moveTo(6,0);g.lineTo(unit-8,0);
+    if(depth){
+      g.moveTo(unit-14,-5);g.lineTo(unit-8,0);g.lineTo(unit-14,5);
+      if(blocked){g.moveTo(unit-5,-6);g.lineTo(unit-5,6)}
+    }
+    g.stroke();
+    g.lineWidth=depth?2:1;
+    g.strokeStyle=depth?(blocked?'#ffb468':dry?'#fff':p.ditch.state==='filling'?'#abea89':'#71f7ff'):(dry?'#bca474':'#69cbd6');
+    if(depth && dry)g.setLineDash([4,2]);
+    g.stroke();
+    g.restore();
+  }
+}
 function paintGround(surroundings,sites) {
   const cols = snapshot.game.state.cols;
   const mode=$('surfaceMode').value;
   const season=mode==='natural'?snapshot.game.state.weather?.season:'';
   const palette=foliage[season];
-  const key = mode+'|'+season+'|'+surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture,plot(p).signature,p.ground?.depth,p.ground?.[mode]].join('/')).join(';')
+  const key = mode+'|'+season+'|'+surroundings.map(p=>[p.id,p.grass,p.surface,p.canopy,p.burnAge,p.moisture,p.ditch?.state,p.ditchTo,plot(p).signature,p.ground?.depth,p.ground?.[mode]].join('/')).join(';')
     + '|' + sites.map(p=>[p.id,p.building,p.completedAt,p.progress,!!p.garden,!!p.market].join('/')+(p.rack?.frame?(p.rack.ready?'r':p.rack.drying?'d':'e'):'')).join();
   if (key === groundKey) return;
   groundKey = key;
@@ -2685,6 +2755,7 @@ function paintGround(surroundings,sites) {
       }
     }
   }
+  if(mode==='natural')paintDitches(g,surroundings,false);
   const roofs=[['#96503b','#c7724d'],['#83533c','#ab7048'],['#346981','#538ca0'],
     ['#765077','#9f71a0'],['#934632','#b75b41'],['#986827','#c18b3a']];
   g.globalAlpha=mode==='natural'?1:.4;
@@ -2803,6 +2874,7 @@ function paintGround(surroundings,sites) {
     }
   }
   g.globalAlpha=1;
+  if(mode==='depth')paintDitches(g,surroundings,true);
 }
 
 const moods = {joy:'喜悦',fear:'恐惧',anger:'愤怒',sadness:'悲伤',disgust:'厌恶',surprise:'惊讶'};
@@ -3966,7 +4038,8 @@ function inspectPortions(items) {
 function inspect(cell) {
   const {land,site,people,stock,wild} = cell || {people:[],stock:[],wild:[]};
   text('terrain',land ? [land.elevation?biome(land):'海面','草量 '+land.grass,'树冠 '+land.canopy,'平均土壤水 '+land.moisture,
-    people.length && '居民 '+people.length,livestockLabel(stock)].filter(Boolean).join(' · ') : '当前没有可查看的陆地。');
+    people.length && '居民 '+people.length,livestockLabel(stock),
+    land.ditch && ditchInfo(land)+' · '+planStamp(land.ditch.dugAt)+' 挖成'].filter(Boolean).join(' · ') : '当前没有可查看的陆地。');
   text('stores',site?[siteLabel(site),siteDetails(site,'door')[0],site.market && siteDetails(site,'market')[0]].filter(Boolean).join(' · '):'');
   inspectPlot(land);
   inspectGarden(site);
@@ -4027,6 +4100,41 @@ for(const button of $('animalTools').querySelectorAll('button')){
     send(pending);renderActions();
   };
 }
+$('ditchMap').onclick=()=>{
+  $('surfaceMode').value='depth';
+  $('surfaceMode').onchange();
+  $('groundBar').scrollIntoView({block:'nearest'});
+};
+$('ditchCenter').onclick=()=>{
+  const land=habitats.get(personal?.cellId);
+  if(land && !observer)goPoint(land);
+};
+function drainTools(){
+  $('drainTools').hidden=!personal || !snapshot.game.state.drainage;
+  if($('drainTools').hidden)return;
+  const p=habitats.get(personal.cellId),canDig=personal.actions.includes('digdrain');
+  const far=p && Math.hypot(p.x-viewpoint.x,p.y-viewpoint.y)>45;
+  const center=p && localGround(p.x,p.y);
+  const unsafe=!center || center.burning || center.depth>snapshot.game.state.deepAbove;
+  const deeper=!!p?.ditch?.canDeepen;
+  const dig=$('drainActions').querySelector('button[value=digdrain]');
+  const actionLabel=deeper?'加深排水沟':'挖排水沟';
+  if(dig.textContent!==actionLabel)dig.textContent=actionLabel;
+  $('ditchCenter').hidden=!far || !p?.ditchTo || (!!p.ditch && !deeper);
+  $('ditchCenter').disabled=!!pending || unsafe;
+  let hint=ditchInfo(p)||'请先回到陆地。';
+  if(p?.ditchTo && (!p.ditch || deeper)){
+    hint+='。挖土垫高中间，沟口一侧水会变深。消耗 3 体力，约 '+Number((140*tickMs/1000).toFixed(2))+' 秒。';
+    if(canDig){
+      if(!p.ditchSea)hint+='下游可能积水。';
+    }else if(unsafe)hint+='中心不安全。';
+    else if(far)hint+='请靠近中心 45 以内。';
+    else if(personal.stamina<3)hint+='体力不足。';
+    else if(personal.burning || personal.depth>snapshot.game.state.deepAbove)hint+='脚下不安全。';
+    else hint+='当前无法劳作。';
+  }
+  text('ditchHint',hint);
+}
 function renderActions() {
   contactTools();
   text('here',coords(viewpoint));
@@ -4070,7 +4178,8 @@ function renderActions() {
     '伸手可及的草 '+personal.grassNear+' 点，采集需要 4 点。'+tip);
   for (const b of actionButtons) {
     b.disabled = !!pending || !personal.actions.includes(b.value);
-    if (extraActions[b.value] || ['sleep','furnish','weave','treat','buy','sell','steal','process'].includes(b.value)) b.hidden = !personal.actions.includes(b.value);
+    if(b.value==='digdrain')b.hidden=!snapshot.game.state.drainage;
+    else if (extraActions[b.value] || ['sleep','furnish','weave','treat','buy','sell','steal','process'].includes(b.value)) b.hidden = !personal.actions.includes(b.value);
   }
 }
 // Keep real site identities distinct from the spatial index. In particular,
@@ -4315,6 +4424,7 @@ $('coordinates').onsubmit=event=>{
 
 function render(redraw = true) {
   const state = snapshot.game.state;
+  drainageLegend(state.drainage);
   encounterSummary(state.interactions);
   dailySummary(state.daily,state.autonomy);
   barterSummary(state.barter);
@@ -4369,6 +4479,7 @@ function render(redraw = true) {
   }
   paintSurvey();
   paintGround(ground,sites);
+  drainTools();
   paintWeather();
   for(const site of sites)if(site.garden){
     for(const e of gardenPlants(site)){
@@ -4420,7 +4531,10 @@ function render(redraw = true) {
   text('nearby',summary.length ? '附近居民 · '+summary.join('　') : '画面内没有居民');
   const selection = $('selection');
   const choices = [...cells].filter(([,c])=>inView(c.land,50)).sort(([a],[b]) => Number(a.slice(1))-Number(b.slice(1)))
-    .map(([id,c]) => id+(c.site ? ' '+siteLabel(c.site) : ''));
+    .map(([id,c]) => {
+      const label=[c.site && siteLabel(c.site),c.land.ditch && '排水沟'].filter(Boolean).join('·');
+      return label?id+' '+label:id;
+    });
   if (optionsKey !== choices.join()) {
     const previous = selection.value;
     optionsKey = choices.join();
@@ -4480,9 +4594,10 @@ for (const [name,label] of Object.entries(actions)) {
     send(pending);
     renderActions();
   };
-  $(buildActions[name]?'buildActions':dailyActions[name]?'dailyActions':farmActions[name]?'fieldActions':'actions').append(b);
+  if(name==='digdrain')$('drainActions').prepend(b);
+  else $(buildActions[name]?'buildActions':dailyActions[name]?'dailyActions':farmActions[name]?'fieldActions':'actions').append(b);
 }
-const actionButtons=$('myActions').querySelectorAll('.actions button:not([data-contact])');
+const actionButtons=$('myActions').querySelectorAll('.actions button[value]');
 $('stop').onclick = stop;
 
 // Observer input only requests a different public view. Keep the requested

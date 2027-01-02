@@ -62,7 +62,7 @@ fn upgraded_roofs_can_be_saved_before_the_first_weather_pulse() {
     assert!(damaged.restore(16, start, &eco.state, true, true).is_err());
     let initial = g.stored_water();
     for tick in start + 1..=CYCLE {
-        g.weather(&mut eco, tick);
+        g.weather(&mut eco, tick, &mut drainage::Drains::default());
         if tick == 773 {
             let bytes = serde_json::to_vec(&g).unwrap();
             let mut saved: Gardens = serde_json::from_slice(&bytes).unwrap();

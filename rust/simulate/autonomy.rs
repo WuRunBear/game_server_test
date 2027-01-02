@@ -38,6 +38,10 @@ const GROUPS: &[(&str, &[&str])] = &[
             "food",
             "granary",
             "drowned",
+            "starved",
+            "illness",
+            "injuries",
+            "oldAge",
             "floods",
             "submerged",
             "soaked",
@@ -92,6 +96,10 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("autonomy", &["placeReports", "workResumed", "workJoined"]),
+    (
+        "drainage",
+        &["ditches", "deepened", "moved", "sea", "retained", "seeped"],
+    ),
     (
         "interactions",
         &["offer", "drive", "hunt", "crop", "scraps"],

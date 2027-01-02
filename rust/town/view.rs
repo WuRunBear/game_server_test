@@ -230,6 +230,7 @@ impl Town {
         json!({
             "interactions":self.contacts.as_ref().map(|book|&book.totals),
             "autonomy":self.stores.scattered().then(||self.autonomy_summary()),
+            "drainage":self.stores.permits_supply(Action::DigDrain).then(|| self.stores.drains.summary(s)),
             "hasPlaza":self.stores.plaza().is_some(),
             "founders":self.stores.founders(),
             "unhoused":self.residents.iter().filter(|r|r.body.alive() && r.house().is_none()).count(),

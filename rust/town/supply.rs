@@ -47,7 +47,9 @@ impl Stores {
         self.enabled(SupplyPolicy::Racks)
     }
     pub(super) fn permits_supply(&self, a: Action) -> bool {
-        if a == Shelter {
+        if a == DigDrain {
+            self.scattered() && self.enabled(SupplyPolicy::Weather)
+        } else if a == Shelter {
             self.enabled(SupplyPolicy::Weather)
         } else if a.construction() {
             self.enabled(SupplyPolicy::Vital)

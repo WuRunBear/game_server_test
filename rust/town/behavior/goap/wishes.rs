@@ -229,6 +229,7 @@ impl Decision<'_> {
         self.projects(|action, site, urgency| {
             ops.push(bid(action, Some(travel::at(site, self.s.cols)), urgency));
         });
+        self.drainage_options(&mut ops);
         self.work_options(&mut ops);
         self.free_time(&mut ops);
         self.animal_options(town, &mut ops);

@@ -6,6 +6,7 @@ mod behavior;
 mod building;
 mod climate;
 mod daily;
+mod drainage;
 mod encounters;
 pub use barter::BarterPolicy;
 pub use daily::DailyPolicy;
@@ -105,6 +106,8 @@ struct Stores {
     width: Option<usize>,
     #[serde(default)]
     works: building::Works,
+    #[serde(default, skip_serializing_if = "drainage::Drains::is_empty")]
+    drains: drainage::Drains,
     #[serde(default)]
     supply: Option<SupplyPolicy>,
     #[serde(default)]
@@ -255,7 +258,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=27, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=28, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
@@ -274,6 +277,7 @@ impl TownSave {
         eco.enable_life(true, tick % CYCLE)?;
         let mut t = self.settlement;
         eco.state.pioneer = t.stores.scattered();
+        t.restore_drainage(&mut eco.state, self.version, tick)?;
         let s = &eco.state;
         if (self.version >= 18) != t.stores.scattered()
             || !t.stores.valid_landings(s)
@@ -390,7 +394,10 @@ impl TownSave {
                 ]
                 .into_iter()
                 .flatten()
-                .any(|a| !t.stores.gardens.permits(a, self.version))
+                .any(|a| {
+                    !t.stores.gardens.permits(a, self.version)
+                        || (self.version < 28 && a == Action::DigDrain)
+                })
                 || !r.body.mind.valid(tick, count, Some(index), s.cols)
                 || r.body
                     .strategy
@@ -510,6 +517,7 @@ impl Town {
                 landings,
                 width: (cols != COLS).then_some(cols),
                 works: building::Works::default(),
+                drains: drainage::Drains::default(),
                 supply: Some(SupplyPolicy::default()),
                 preserving: if landings.is_some() {
                     preserving::Preserving::unsettled()
@@ -537,7 +545,7 @@ impl Town {
     pub(crate) fn save(&self, mut ecology: EcologySave) -> TownSave {
         ecology.pioneer = false;
         TownSave {
-            version: if self.stores.scattered() { 27 } else { 17 },
+            version: if self.stores.scattered() { 28 } else { 17 },
             ecology,
             settlement: self.clone(),
         }
@@ -573,7 +581,9 @@ impl Town {
         let phase = (tick - 1) % CYCLE + 1;
         let weather = self.stores.enabled(SupplyPolicy::Weather);
         if weather {
-            self.stores.gardens.weather(eco, tick);
+            self.stores
+                .gardens
+                .weather(eco, tick, &mut self.stores.drains);
         }
         eco.terrain.life_step(&mut eco.state, tick);
         let adaptive = self.stores.enabled(SupplyPolicy::Adaptive);

@@ -7,6 +7,59 @@ fn open() -> World {
 }
 
 #[test]
+fn drainage_is_visible_to_both_controllers_and_finishes_offline() {
+    let mut w = open();
+    let (id, key) = w.connect(None).unwrap();
+    let (view, me) = w.project(&id).unwrap();
+    let target = me["cellId"].as_str().unwrap();
+    let site = view["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == target)
+        .unwrap();
+    assert!(site["ditchTo"].is_string() && site.get("ditch").is_none());
+    assert_eq!(me["actionTargets"]["digdrain"], target);
+    assert_eq!(w.act(&id, 1, "digdrain", target, None), "started");
+    assert_eq!(w.act(&id, 2, "cancel", "", None), "ok");
+    assert_eq!(w.act(&id, 3, "digdrain", target, None), "started");
+    w.disconnect(&id);
+    w.advance_empty(139).unwrap();
+    let restore = |w: &World| {
+        let bytes = serde_json::to_vec(&w.save()).unwrap();
+        World::open(
+            NAME,
+            "town",
+            128,
+            Some(serde_json::from_slice(&bytes).unwrap()),
+        )
+        .unwrap()
+    };
+    assert_eq!(w.town_census().unwrap()["drainage"]["ditches"], 0);
+    let mut resumed = restore(&w);
+    resumed.advance_empty(1).unwrap();
+    let mut resumed = restore(&resumed);
+    resumed.advance_empty(1).unwrap();
+    w.advance_empty(2).unwrap();
+    assert!(w.save() == resumed.save());
+    resumed.connect(Some(&key)).unwrap();
+    let (view, me) = resumed.project(&id).unwrap();
+    let after = view["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == target)
+        .unwrap();
+    assert_eq!(after["ditch"]["dugAt"], 140);
+    assert_eq!(after["ditchTo"], site["ditchTo"]);
+    assert_eq!(me["stamina"], 7);
+    assert_eq!(
+        resumed.act(&id, 1, "digdrain", target, None),
+        "ditch_exists"
+    );
+}
+
+#[test]
 fn pioneers_arrive_as_individuals_without_inheriting_a_village() {
     let mut w = open();
     let Scene::Landscape(l) = &w.scene else {
@@ -81,8 +134,10 @@ fn pioneers_arrive_as_individuals_without_inheriting_a_village() {
     let ai = w.observe_actor("resident-300", false).unwrap();
     assert!(ai["home"].is_null() && ai["homeFood"].is_null() && ai["market"].is_null());
     let saved = t.save(s.clone());
-    assert_eq!(saved.version, 27);
+    assert_eq!(saved.version, 28);
     let mut legacy = saved.clone();
+    legacy.version = 27;
+    assert!(legacy.clone().restore(s.seed, 0, &[]).unwrap().1 == *t);
     legacy.version = 26;
     assert!(legacy.clone().restore(s.seed, 0, &[]).unwrap().1 == *t);
     legacy.version = 25;
@@ -210,6 +265,8 @@ fn pioneers_harvest_build_and_move_in_without_a_controller() {
         }
     }
     let c = w.town_census().unwrap();
+    assert!(c["drainage"]["ditches"].as_u64().unwrap() > 0);
+    assert!(c["drainage"]["seeped"].as_u64().unwrap() > 0);
     assert!(
         c["construction"]["huts"].as_u64().unwrap() > 0
             && c["construction"]["moves"].as_u64().unwrap() > 0

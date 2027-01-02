@@ -393,15 +393,22 @@ impl Gardens {
     pub(super) fn rain_start(&self) -> Option<u64> {
         self.water.as_ref().map(WaterDay::start)
     }
-    pub(super) fn weather(&mut self, eco: &mut Ecology, tick: u64) {
+    pub(super) fn outfall(&self) -> u64 {
+        self.water.as_ref().map_or(0, |w| w.outfall)
+    }
+    pub(super) fn weather(&mut self, eco: &mut Ecology, tick: u64, drains: &mut drainage::Drains) {
         let mut water = self
             .water
             .take()
             .unwrap_or_else(|| WaterDay::new(&eco.state, tick - 1));
         if tick.is_multiple_of(PULSE) {
-            water.pulse(&mut eco.terrain, &mut eco.state, tick, |i, n| {
-                self.capture(i, n)
-            });
+            water.pulse(
+                &mut eco.terrain,
+                &mut eco.state,
+                tick,
+                |i, n| self.capture(i, n),
+                |s, incoming| drains.route(s, incoming, tick),
+            );
         }
         self.water = Some(water);
     }

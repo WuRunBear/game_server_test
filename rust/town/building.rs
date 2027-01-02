@@ -31,7 +31,7 @@ impl Kind {
 }
 impl Action {
     pub(super) fn construction(self) -> bool {
-        matches!(self, Construct | Settle) || Kind::start(self).is_some()
+        matches!(self, Construct | Settle | DigDrain) || Kind::start(self).is_some()
     }
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -260,7 +260,7 @@ impl Access {
         b: &Human,
         a: Action,
     ) -> Result<(), &'static str> {
-        if !stores.enabled(SupplyPolicy::Vital) {
+        if !stores.permits_supply(a) {
             return Err("invalid_action");
         }
         if b.vital.age < 12 {
@@ -282,6 +282,11 @@ impl Access {
             return Ok(());
         }
         b.check_effort(a)?;
+        if a == DigDrain {
+            return stores
+                .drains
+                .check_site(s, i, b.working.map_or(self.tick, |w| w.started_at));
+        }
         if a == Construct {
             if site.is_none_or(Project::ready) {
                 return Err("no_site");

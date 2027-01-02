@@ -2,6 +2,7 @@ use super::*;
 use crate::{World, world::Scene};
 use search::{Opportunity, solve};
 mod animals;
+mod drainage;
 mod project_memory;
 mod relocation;
 

@@ -4,6 +4,7 @@ use super::*;
 use std::collections::BTreeMap;
 
 mod animals;
+mod drainage;
 mod effects;
 mod experience;
 mod validation;
@@ -54,9 +55,8 @@ fn purpose(a: Action) -> Option<Goal> {
         Weave | Practice => Goal::Craft,
         Exercise => Goal::Fitness,
         Store | Feed | DryFood => Goal::Stores,
-        BuildHut | BuildField | BuildDepot | Construct | Settle | BuildRack | Furnish => {
-            Goal::Build
-        }
+        BuildHut | BuildField | BuildDepot | Construct | DigDrain | Settle | BuildRack
+        | Furnish => Goal::Build,
         Shelter => Goal::Shelter,
         Hunt | Drive | LeaveFood | Treat | SortSeed | SowBeans | SowTurnip | Compost | Water
         | Harvest | Process | Sell | TakeDry | UnloadRack | Buy | Take | Pickup | Clip | Forage => {
@@ -271,7 +271,7 @@ impl Outlook {
             && (self.done.contains_key(&Goal::Scout)
                 || self.last.is_some_and(|last| last.goal == Goal::Scout))
             || !self.places.valid(stores, me, count, tick, version)
-            || !self.experience.valid(tick, stores.cols())
+            || !self.experience.valid(tick, stores.cols(), version)
             || version < 23 && !self.experience.empty()
             || [self.changed, self.failed, self.missed]
                 .iter()
@@ -428,6 +428,11 @@ impl Town {
             .filter(|_| matches!(plan.steps.get(1), Some(Step::Do(Chat | Comfort))));
         let interrupt = r.order.is_some()
             || danger_at(s, at)
+            || matches!(next, Step::Do(DigDrain))
+                && self
+                    .decision(s, tick, index)
+                    .drain_bid(at.cell(s.cols))
+                    .is_none()
             || plan.goal == Goal::Relocate
                 && matches!(next, Step::Do(Settle))
                 && sample(s, travel::at(at.cell(s.cols), s.cols)).depth >= 10

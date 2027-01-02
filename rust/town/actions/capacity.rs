@@ -20,11 +20,12 @@ impl Human {
     }
 
     pub(in crate::town) fn check_effort(&self, action: Action) -> Result<(), &'static str> {
-        let building = action.construction() && action != Settle;
+        let building = action.construction() && !matches!(action, Settle | DigDrain);
         if (building || matches!(action, Clip | Forage)) && self.stamina < 2 {
             return Err("exhausted");
         }
         match action {
+            DigDrain if self.stamina < drainage::EFFORT => Err("exhausted"),
             _ if building && (self.rations || self.carrying < 2) => Err("no_material"),
             Forage | Clip
                 if self.rations || self.capacity - self.carrying < u16::from(SERVING.units) =>

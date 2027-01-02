@@ -967,7 +967,7 @@ impl Town {
                 if success {
                     self.barter.worked(i, acted, r.body.trade.basket);
                 }
-                if success && acted.construction() {
+                if success && acted.construction() && acted != DigDrain {
                     self.after_build(i, acted, site);
                 }
                 if success && acted == Steal {

@@ -88,6 +88,9 @@ pub(crate) struct Sample {
 struct Soil {
     water: [u8; COUNT],
     minerals: [u8; COUNT],
+    // Derived from the town’s excavations on load.
+    #[serde(skip)]
+    earthwork: Option<Earthwork>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -127,6 +130,9 @@ fn slot(p: Point, cols: usize) -> usize {
 }
 
 impl Ground {
+    pub(crate) fn raise_center(&mut self, i: usize, to: usize, volume: u8) {
+        self.soil[i].earthwork = Some(Earthwork::new(i, to, volume));
+    }
     pub fn new(s: &EcologySave, legacy_limit: u64) -> Self {
         let soil = s
             .cells
@@ -149,7 +155,11 @@ impl Ground {
                     minerals[a] -= d;
                     minerals[b] += d;
                 }
-                Soil { water, minerals }
+                Soil {
+                    water,
+                    minerals,
+                    earthwork: None,
+                }
             })
             .collect();
         Self {
@@ -347,6 +357,40 @@ impl EcologySave {
     }
 }
 
+// Four central nodes receive the spoil. Their displaced water occupies
+// the four nodes on the outlet edge. Leave access along the other banks.
+// Pair offsets across the channel so each pair has the same mean depth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Earthwork {
+    volume: u8,
+    horizontal: bool,
+    positive: bool,
+}
+impl Earthwork {
+    fn new(i: usize, to: usize, volume: u8) -> Self {
+        Self {
+            volume,
+            horizontal: i.abs_diff(to) == 1,
+            positive: to > i,
+        }
+    }
+    fn relief(self, level: u8, k: usize) -> (u8, usize, bool) {
+        let (x, y) = (k % SIDE, k / SIDE);
+        let (along, cross) = if self.horizontal { (x, y) } else { (y, x) };
+        let edge = if self.positive { SIDE - 1 } else { 0 };
+        let displaced = level.min(3 * self.volume);
+        let depth = if along == edge {
+            level + displaced
+        } else if (1..SIDE - 1).contains(&along) && (1..SIDE - 1).contains(&cross) {
+            level - displaced
+        } else {
+            level
+        };
+        let pair = along * (SIDE / 2) + cross.min(SIDE - 1 - cross);
+        (depth, pair, cross < SIDE / 2)
+    }
+}
+
 // Each pair of low and high points shares the same underlying surface
 // volume. The depth is a local hazard index, capped at fully submerged.
 fn depth_node(s: &EcologySave, i: usize, k: usize) -> u8 {
@@ -355,7 +399,11 @@ fn depth_node(s: &EcologySave, i: usize, k: usize) -> u8 {
     }
     let mut level = s.cells[i][4];
     // The rim of a depression emerges first as the water level falls.
-    if s.fine.as_ref().and_then(|f| f.basin) == Some(i) {
+    let mut pair = k % (COUNT / 2);
+    let mut first = k < COUNT / 2;
+    if let Some(cut) = s.fine.as_ref().and_then(|f| f.soil[i].earthwork) {
+        (level, pair, first) = cut.relief(level, k);
+    } else if s.fine.as_ref().and_then(|f| f.basin) == Some(i) {
         let edge = |n| usize::from(n == 0 || n == SIDE - 1);
         let bank = [0, 34, 65][edge(k % SIDE) + edge(k / SIDE)];
         level = level.saturating_sub(bank);
@@ -363,8 +411,8 @@ fn depth_node(s: &EcologySave, i: usize, k: usize) -> u8 {
     if level == 0 {
         return 0;
     }
-    let shift = (draw(s.seed ^ 0x37ce, i as u64, k % (COUNT / 2)) % 17) as i16 - 8;
-    let offset = if k < COUNT / 2 { shift } else { -shift };
+    let shift = (draw(s.seed ^ 0x37ce, i as u64, pair) % 17) as i16 - 8;
+    let offset = if first { shift } else { -shift };
     (i16::from(level) + offset.clamp(-i16::from(level), i16::from(level))).min(40) as u8
 }
 
@@ -424,6 +472,41 @@ mod tests {
         s.rooted = Some(life);
         s.fine = Some(Ground::new(&s, 0));
         s
+    }
+
+    #[test]
+    fn drainage_spoil_raises_the_center_and_only_deepens_the_outlet_edge() {
+        for level in 0..=100 {
+            for volume in [12, 18] {
+                for (to, bank, opposite) in [(35, 4, 7), (37, 7, 4), (28, 1, 13), (44, 13, 1)] {
+                    let cut = Earthwork::new(36, to, volume);
+                    let after = std::array::from_fn(|k| cut.relief(level, k).0);
+                    assert_eq!(sum(&after), usize::from(level) * COUNT);
+                    let displaced = level.min(3 * volume);
+                    for k in [5, 6, 9, 10] {
+                        assert_eq!(after[k], level - displaced);
+                    }
+                    assert_eq!(after[bank], level + displaced);
+                    assert_eq!(after[opposite], level);
+                }
+            }
+        }
+        let mut s = field();
+        let i = 36;
+        let center = Point { x: 450., y: 450. };
+        let edge = Point { x: 412.5, y: 412.5 };
+        s.cells[i][4] = 30;
+        let low = sample(&s, edge).depth;
+        assert!(sample(&s, center).depth > DEEP);
+        s.fine.as_mut().unwrap().raise_center(i, i - 1, 12);
+        assert_eq!(sample(&s, center).depth, 0);
+        assert!(sample(&s, edge).depth > low);
+        s.cells[i][4] = 72;
+        assert!(sample(&s, center).depth > DEEP);
+        s.fine.as_mut().unwrap().raise_center(i, i - 1, 18);
+        assert_eq!(sample(&s, center).depth, 18);
+        s.cells[i][4] = 80;
+        assert!(sample(&s, center).depth > DEEP);
     }
 
     #[test]

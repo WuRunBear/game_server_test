@@ -49,6 +49,7 @@ impl ClimateLog {
             && [event.at.x, event.at.y]
                 .into_iter()
                 .all(|x| (0.0..(cols * 100) as f64).contains(&x))
+            && (version >= 28 || event.action != Action::DigDrain)
             && (matches!(event.action, Action::Idle | Action::Walk)
                 || event.action.duration().is_some())
             && if event.escaped {

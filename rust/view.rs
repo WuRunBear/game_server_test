@@ -176,6 +176,7 @@ impl World {
                 }
                 if let Some(town) = &land.town {
                     habitat["rainNow"] = json!(town.rain_now(s, i, self.tick));
+                    town.describe_drainage(s, i, &mut habitat);
                 }
                 if let Some(ground) = &s.fine {
                     habitat["ground"] = ground.layers(s, i);
