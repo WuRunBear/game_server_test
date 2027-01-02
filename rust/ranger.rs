@@ -1,6 +1,8 @@
 //! Optional controllers for a group of actors with a shared inference budget.
 #[path = "ranger/advisor.rs"]
 mod advisor;
+#[path = "ranger/go.rs"]
+mod go;
 #[path = "ranger/queue.rs"]
 mod queue;
 #[cfg(test)]
@@ -23,9 +25,24 @@ const RETRY: Duration = Duration::from_millis(250);
 const MAX_RETRY: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
+enum Advisor {
+    Local(Endpoint),
+    OpenCode(Arc<go::OpenCode>),
+}
+
+impl Advisor {
+    async fn ask(&self, model: &str, view: &Value) -> Option<Vec<Value>> {
+        match self {
+            Self::Local(endpoint) => endpoint.ask(model, view).await,
+            Self::OpenCode(go) => go.ask(model, view).await,
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Client {
     world: Endpoint,
-    advisor: Endpoint,
+    advisor: Advisor,
     world_id: String,
     actor: String,
     key: String,
@@ -116,13 +133,30 @@ impl Client {
         {
             return Err("Invalid or missing RANGER_KEY");
         }
-        let advisor = Endpoint::parse(&env::var("RANGER_URL").unwrap_or_default(), "http").ok_or(
-            "RANGER_URL must be a loopback http:// address without credentials or a fragment",
-        )?;
-        let model = env::var("RANGER_MODEL").unwrap_or_default();
-        if model.trim().is_empty() {
-            return Err("RANGER_MODEL must not be empty");
-        }
+        let (advisor, model) = match env::var("RANGER_PROVIDER").as_deref() {
+            Err(env::VarError::NotPresent) | Ok("local") => {
+                let endpoint = Endpoint::parse(&env::var("RANGER_URL").unwrap_or_default(), "http").ok_or(
+                    "RANGER_URL must be a loopback http:// address without credentials or a fragment",
+                )?;
+                let model = env::var("RANGER_MODEL").unwrap_or_default();
+                if model.trim().is_empty() {
+                    return Err("RANGER_MODEL must not be empty");
+                }
+                (Advisor::Local(endpoint), model)
+            }
+            Ok("opencode-go") if actors[0] != RANGER => {
+                let model = env::var("RANGER_MODEL").unwrap_or_else(|_| "jev-1.16".into());
+                if !matches!(model.as_str(), "jev-1.16" | "jev-1.14") {
+                    return Err("OpenCode Go goal selection supports jev-1.16 or jev-1.14");
+                }
+                let limit = number("RANGER_REQUEST_LIMIT", 1, 10000)?;
+                (
+                    Advisor::OpenCode(Arc::new(go::OpenCode::new(limit)?)),
+                    model,
+                )
+            }
+            _ => return Err("Expected local or opencode-go (town residents only)"),
+        };
         let defaults = Limits::default();
         let queue = Arc::new(Queue::new(Limits {
             concurrent: number("RANGER_CONCURRENCY", defaults.concurrent, 64)?,
@@ -203,6 +237,9 @@ impl Client {
             steps
         };
         let answer = steps.remove(0);
+        if let Some(goal) = answer["goal"].as_str() {
+            println!("{} proposed goal {goal}", self.actor);
+        }
         let text = json!({"type":"decide","id":id,"answer":answer}).to_string();
         if text.len() > 4096 {
             eprintln!("{} decision too large", self.actor);
@@ -292,6 +329,19 @@ impl Client {
                     accepted = None;
                 }
                 "decision" if current.as_deref() != Some(id) && packet["view"].is_object() => {
+                    if let Advisor::OpenCode(go) = &self.advisor {
+                        if packet["scope"] != "goals" {
+                            eprintln!("{} requires RANGER_MODE=goals on the server", self.actor);
+                            continue;
+                        }
+                        if !go.available() {
+                            eprintln!(
+                                "{} model request cap reached, continuing locally",
+                                self.actor
+                            );
+                            continue;
+                        }
+                    }
                     current = Some(id.to_string());
                     proposed = None;
                     pending = Some(Box::pin(self.answer(

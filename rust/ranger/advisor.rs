@@ -8,7 +8,7 @@ use tokio::{
 };
 use tokio_tungstenite::tungstenite::http::Uri;
 
-const LIMIT: usize = 65536;
+pub(super) const LIMIT: usize = 65536;
 const HEADERS: usize = 16384;
 
 const INSTRUCTION: &str = concat!(
@@ -75,7 +75,10 @@ impl Endpoint {
 
     pub async fn ask(&self, model: &str, view: &Value) -> Option<Vec<Value>> {
         let choices = view["choices"].as_array();
-        let instruction = if choices.is_some() {
+        let goals = view["choices"][0]["goal"].is_string();
+        let instruction = if goals {
+            "你为一名小镇居民选择未来三个岛日的一个长期目标。结合可见风险、物资、兴趣、社交需要与之前的结果。home 为安居，stores 为备粮，drainage 为治水，company 为交往，craft 为提高手艺。只从 choices 原样选一个含 goal 的 JSON 对象，不要指定行动或提供解释。"
+        } else if choices.is_some() {
             RESIDENT
         } else {
             INSTRUCTION
@@ -98,6 +101,9 @@ impl Endpoint {
         let reply: Value = serde_json::from_slice(&bytes).ok()?;
         let content = reply["choices"][0]["message"]["content"].as_str()?;
         let answer: Value = serde_json::from_str(content).ok()?;
+        if goals {
+            return choices?.contains(&answer).then_some(vec![answer]);
+        }
         if let Some(steps) = answer.get("plan") {
             let choices = choices?;
             let steps = steps.as_array()?;

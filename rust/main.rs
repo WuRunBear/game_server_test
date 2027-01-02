@@ -38,7 +38,9 @@ impl Connection {
         packet.is_none_or(|mut v| {
             match v["type"].as_str() {
                 Some("welcome" | "observing" | "state") => v["tickMs"] = clock.tick_ms.into(),
-                Some("decision") => v["remainingMs"] = clock.decision_ms(tick).into(),
+                Some("decision") => {
+                    v["remainingMs"] = clock.decision_ms(tick, v["scope"] == "goals").into()
+                }
                 _ => {}
             }
             self.sender.try_send(Message::text(v.to_string())).is_ok()

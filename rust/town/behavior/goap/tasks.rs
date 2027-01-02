@@ -141,6 +141,11 @@ impl Outlook {
         new: usize,
         tick: u64,
     ) {
+        if old != Some(new)
+            && let Some(goal) = &mut self.ambition
+        {
+            goal.credit(Settle, tick);
+        }
         if let Some(Task {
             aim: Aim::Resettle { home },
             ..
@@ -247,7 +252,7 @@ impl Decision<'_> {
         search::scout(self, self.heading(), travel::at(home, self.s.cols))
     }
 
-    fn housing_opportunity(&self, op: &Opportunity) -> bool {
+    pub(super) fn housing_opportunity(&self, op: &Opportunity) -> bool {
         matches!(op.action, BuildHut | Settle)
             || op.action == Construct
                 && op.at.is_some_and(|p| {

@@ -280,6 +280,12 @@ dialog span{font-size:13px;color:#c5d7c9}
 #recentOne{color:#caeed2;font-size:13px;margin-top:6px}
 #forecast:empty,#recentOne:empty{display:none}
 #subject #unpin{background:#31564e}
+#ambition{margin-top:8px;padding:8px 10px;background:#2f5346;border-radius:7px;font-size:13px}
+#ambition .title{color:#ffe39f;gap:6px;flex-wrap:wrap}
+#ambition .title span{font-size:12px}
+#subject #ambition small{display:block;font-size:12px;line-height:1.55}
+#ambition progress{display:block;width:100%;height:6px;accent-color:#ffce70;margin:5px 0}
+#actors .resident.ambitious{border-radius:50%;box-shadow:0 0 0 2px #ffdf94,0 0 0 3px #705423;z-index:2}
 #personalTask{margin-top:8px;border-left:3px solid #9bdde5;padding-left:9px;font-size:13px}
 #taskName{color:#b5eaf1}
 #personalTask small{display:block;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
@@ -527,6 +533,7 @@ dialog span{font-size:13px;color:#c5d7c9}
 #extent {white-space:nowrap;letter-spacing:.03em}
 #townTools button,#timeline button,#archivePanel button,#coordinates button {font-size:12px;padding:5px 9px;line-height:1.4}
 #openHistory {background:#233c37;color:#ffde94}
+#findAmbition{background:#ffe3a2;color:#493412}
 #timeline {padding:8px 14px;background:#fff3d7;border-block:1px solid #e8d5a3}
 #dayControls,#lookupLife {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #dayControls[hidden] {display:none}
@@ -718,6 +725,7 @@ body.wide-map article #map~*{display:none!important}
         <b id="extent"></b>
         <select id="destinations" aria-label="聚落与地标"></select>
         <button id="goSettlement">定位</button>
+        <button id="findAmbition" hidden title="跟踪镜头内有长期目标记录的居民，再点换人。金圈表示进行中或暂缓。"></button>
         <label><input type="checkbox" id="showSites" checked>地标</label>
         <button id="openHistory" disabled>世界历史</button>
       </div>
@@ -880,6 +888,12 @@ body.wide-map article #map~*{display:none!important}
           <small id="lastWet"></small>
           <small id="refugeNote" title="绿色虚线连向这次选定的避险点，实际行程可能改变"></small>
           <small id="lastMove"></small>
+        </div>
+        <div id="ambition" hidden aria-label="外部规划的长期目标">
+          <div class="title"><b id="ambitionTitle"></b><span id="ambitionState"></span></div>
+          <progress id="ambitionMeter" aria-label="实际完成次数"></progress>
+          <small id="ambitionProgress"></small>
+          <small id="ambitionTime"></small>
         </div>
         <div id="personalTask" hidden aria-label="居民长期打算">
           <b id="taskName"></b>
@@ -1507,6 +1521,7 @@ function clearMap() {
   $('farmTotals').open=$('gardenPlot').open=false;
   $('dailyActions').hidden=$('myNeeds').hidden=$('subjectNeeds').hidden=true;
   $('goalPicker').hidden=$('outlook').hidden=$('taskPicker').hidden=$('personalTask').hidden=$('placeMemory').hidden=true;
+  $('findAmbition').hidden=$('ambition').hidden=true;
   for(const id of ['outing','myOuting','dailyTip','styleSummary','strategySummary'])text(id,'');
   $('crops').replaceChildren();
   $('portionList').replaceChildren();
@@ -3109,6 +3124,15 @@ const focusNames={craft:'手艺',fitness:'锻炼',company:'交友',clean:'整洁
 const goalResultLabels={done:'达成',failed:'未完成',changed:'改了主意',missed:'错过机会'};
 const taskNames={courtship:'寻找伴侣',resettle:'另寻住处'};
 const taskResultLabels={done:'已达成',expired:'已到期',dropped:'已放下'};
+const ambitionLabels={
+  home:['安家','入住'],stores:['备粮','存粮或晾晒'],drainage:['防涝','堆土'],
+  company:['与人交往','交谈或安慰'],craft:['精进手艺','练习或编织']
+};
+const ambitionStatus={active:'进行中',paused:'暂缓',done:'已达成',expired:'已到期',dropped:'已终止'};
+const ambitionOf=e=>e?.kind==='resident' && e.outlook?.ambition;
+const pursuing=a=>a?.status==='active' || a?.status==='paused';
+const ambitionTitle=a=>'长期目标 · '+(ambitionLabels[a.goal]?.[0] || '其他');
+const ambitionCount=a=>a.progress+'/'+a.target+' 次';
 const planStamp=t=>'第 '+Math.floor(t/1200)+' 天 '+daySeconds(t)+' 秒';
 const abilityText=n=>n?.skill!=null && n.fitness!=null?'手艺 '+n.skill+' · 体能 '+n.fitness:'';
 const plannedGoal=e=>e?.exposure?.alive!==false && goalNames[e?.outlook?.goal];
@@ -3219,7 +3243,24 @@ function showPersonalTask(e){
     :last && (taskNames[last.kind] || '长期打算')+(taskResultLabels[last.result] || '结束');
   text('taskHistory',last?'上次 · '+day(last.tick)+' · '+result:'');
 }
+// Read progress from the accepted goal. Short plans can be interrupted or
+// serve other needs, so a planned step never increments these counters.
+function showAmbition(e){
+  const a=ambitionOf(e);
+  $('ambition').hidden=!a;
+  if(!a)return;
+  text('ambitionTitle',ambitionTitle(a));
+  text('ambitionState','外部规划 · '+(ambitionStatus[a.status] || '未知'));
+  const meter=$('ambitionMeter');
+  meter.max=a.target;
+  meter.value=a.progress;
+  text('ambitionProgress','居民 '+shortId(e.id)+' · '+(ambitionLabels[a.goal]?.[1] || '完成')+' '+ambitionCount(a));
+  const finish=a.endedAt==null || a.endedAt===a.until?planStamp(a.until)+' 到期':planStamp(a.endedAt)+' 结束';
+  text('ambitionTime',planStamp(a.since)+' 起 · '+finish);
+  $('ambitionTime').title='原定期限 · '+planStamp(a.until);
+}
 function showOutlook(e) {
+  showAmbition(e);
   showPersonalTask(e);
   showPlaces(e);
   const p=e.outlook;
@@ -3277,7 +3318,7 @@ function followGroup(){
   const ids=this.members;
   if(ids?.length)trackId(ids[(ids.indexOf(pinned)+1)%ids.length]);
 }
-$('findRefuge').onclick=$('findMove').onclick=followGroup;
+$('findRefuge').onclick=$('findMove').onclick=$('findAmbition').onclick=followGroup;
 function showHousingTotals(h,evacuating,moved){
   $('housingTotals').hidden=!h;
   if(!h)return;
@@ -3433,6 +3474,15 @@ function barterEvent(e,deal) {
   const result=deal.success?'成交':'交换中断';
   return {id:e.id,peer:deal.peer,name:e.name+' '+shortId(e.id),kind:'resident',icon:'resident',tick:deal.tick,cell:e.cellId,x:e.x,y:e.y,
     verb:'与 '+shortId(deal.peer)+' '+result,note:barterTerms(deal),tag:result};
+}
+function ambitionEvent(e,prev,a){
+  // A successful action and the resulting progress are separate records.
+  const verb=a.endedAt!=null && prev?.endedAt==null?'长期目标'+ambitionStatus[a.status]:
+    prev?.since!==a.since?'接受长期目标':a.progress>prev.progress?'推进长期目标':null;
+  if(!verb)return;
+  return {id:e.id,name:e.name+' '+shortId(e.id),kind:'resident',icon:'resident',daily:true,
+    tick:snapshot.tick,cell:e.cellId,x:e.x,y:e.y,verb,tag:'',
+    note:ambitionTitle(a)+' · '+ambitionCount(a)};
 }
 function sharedEvent(e,last,other,visible) {
   // The two activities need not match, and sharing time does not imply
@@ -3697,6 +3747,11 @@ function observe(lives) {
     for(const [id,e] of next){
       const prev=o.previous.get(id);
       if(!prev || prev===e)continue;
+      const ambition=ambitionOf(e);
+      if(ambition){
+        const record=ambitionEvent(e,ambitionOf(prev),ambition);
+        if(record)events.push(record);
+      }
       const last=e.needs?.lastShared;
       if(last && last.tick===t && last.tick!==prev.needs?.lastShared?.tick && !paired.has(id)){
         const other=next.get(last.peer)?.needs?.lastShared;
@@ -3989,7 +4044,8 @@ function inspectLife() {
   peek.hidden=!f || pinned===hovered;
   if (!peek.hidden) {
     const a=f.affect, values=plants[f.kind]?stocks(f):null;
-    const key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a,values,f.needs,plannedGoal(f)]);
+    const ambition=ambitionOf(f);
+    const key=JSON.stringify([actorName(f),subjectInfo(f),surroundings(f),a,values,f.needs,plannedGoal(f),ambition]);
     if (hoverKey===key) return;
     hoverKey=key;
     if(f.kind==='portion'){
@@ -4005,6 +4061,7 @@ function inspectLife() {
     const line = labels=>Object.entries(labels).map(([k,v])=>v[0]+a[k]).join(' ');
     const priority=topKey(a,drives);
     peek.replaceChildren(make('strong',actorName(f)+' · '+moods[topKey(a,moods)]),
+      ...(ambition?[make('div',ambitionTitle(ambition)+' · '+(ambitionStatus[ambition.status] || '未知')+' '+ambitionCount(ambition))]:[]),
       ...(plannedGoal(f)?[make('div','打算'+plannedGoal(f))]:[]),
       make('div',subjectInfo(f)),make('div',surroundings(f)),make('div',line(moods)),
       make('div','偏好 '+drives[priority]+' '+a[priority]+' · '+(priority==='social'?'探索 '+a.curiosity:'社交 '+a.social)),
@@ -4141,6 +4198,7 @@ function marker(e) {
       el.classList.toggle('dry',e.dry);
     }
     el.classList.toggle('moving',!!e.moving || paths.has(el));
+    if(e.kind==='resident')el.classList.toggle('ambitious',pursuing(ambitionOf(e)));
     if(e.exposure){
       el.classList.toggle('wet',e.exposure.wet>0);
       el.classList.toggle('submerged',e.exposure.air<100 && e.exposure.alive);
@@ -4673,7 +4731,7 @@ function render(redraw = true) {
   }
   readGround();
   let moving = 0;
-  const evacuating=[],moved=[];
+  const evacuating=[],moved=[],ambitions=[];
   for (const e of snapshot.entities) {
     if(e.kind==='portion'){
       if(inView(e,100)){
@@ -4689,6 +4747,7 @@ function render(redraw = true) {
       marker(e);
       kept.add(e.id);
       if (inView(e) && e.moving) moving++;
+      if (ambitionOf(e) && inView(e))ambitions.push(e.id);
       if (inView(e) && e.kind === 'resident' && e.exposure?.alive!==false) {
         const label = activity(e);
         counts.set(label,(counts.get(label) || 0)+1);
@@ -4705,6 +4764,9 @@ function render(redraw = true) {
   }
   prune(markers,kept);
   renderSites(sites);
+  $('findAmbition').members=ambitions;
+  $('findAmbition').hidden=!ambitions.length;
+  if(ambitions.length)text('findAmbition','镜头内长期目标 · '+ambitions.length+' 人 ›');
   showHousingTotals(state.autonomy?.housing,evacuating,moved);
   inspectLife();
   showVisibleGoals();

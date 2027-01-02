@@ -37,6 +37,7 @@ use std::collections::BTreeMap;
 use stock::Stock;
 use travel::{Motion, place};
 
+pub const GOAL_WINDOW: u64 = CYCLE / 2;
 const ORDER_DEADLINE: u64 = 200; // deadline for an optional controller reply, never a work bell
 const MAX_DURATION: u64 = 180;
 const COLS: usize = 32;
@@ -258,7 +259,7 @@ impl TownSave {
     ) -> Result<(Ecology, Town), String> {
         if !matches!(
             (self.version, self.ecology.version),
-            (1..=3, 8) | (4..=5, 9) | (6..=29, 10)
+            (1..=3, 8) | (4..=5, 9) | (6..=30, 10)
         ) || (self.version < 15 && self.cols() != COLS)
             || (self.version >= 7) != self.ecology.spatial()
         {
@@ -565,7 +566,7 @@ impl Town {
     pub(crate) fn save(&self, mut ecology: EcologySave) -> TownSave {
         ecology.pioneer = false;
         TownSave {
-            version: if self.stores.scattered() { 29 } else { 17 },
+            version: if self.stores.scattered() { 30 } else { 17 },
             ecology,
             settlement: self.clone(),
         }

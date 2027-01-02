@@ -13,7 +13,7 @@ pub mod survey;
 mod survival;
 mod terrain;
 mod town;
-pub use town::{BarterPolicy, DailyPolicy, FoodPolicy, SupplyPolicy};
+pub use town::{BarterPolicy, DailyPolicy, FoodPolicy, GOAL_WINDOW, SupplyPolicy};
 mod view;
 pub use view::TOWN_RADIUS;
 mod world;

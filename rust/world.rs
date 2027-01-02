@@ -396,6 +396,29 @@ impl World {
             _ => false,
         }
     }
+    pub fn supports_goals(&self, actor: &str) -> bool {
+        matches!(&self.scene, Scene::Landscape(l) if l.eco.state.pioneer
+            && l.town.as_ref().is_some_and(|t| t.index(actor).is_some()))
+    }
+    pub fn observe_goals(&self, actor: &str) -> Option<Value> {
+        let Scene::Landscape(l) = &self.scene else {
+            return None;
+        };
+        let town = l.town.as_ref()?;
+        town.observe_goals(&l.eco.state, self.tick, town.index(actor)?, false)
+    }
+    pub fn submit_goal(&mut self, actor: &str, day: u64, answer: &Value) -> bool {
+        let Scene::Landscape(l) = &mut self.scene else {
+            return false;
+        };
+        let Some(town) = l.town.as_mut() else {
+            return false;
+        };
+        let Some(i) = town.index(actor) else {
+            return false;
+        };
+        town.submit_goal(&l.eco.state, self.tick, i, day, answer)
+    }
     pub fn observe_actor(&self, actor: &str, event_only: bool) -> Option<Value> {
         if actor == "ranger-1" {
             return self.observe(event_only);

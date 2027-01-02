@@ -8,6 +8,7 @@ use world_runtime::World;
 struct Pending {
     id: String,
     offer: Value,
+    goals: Option<Vec<Value>>,
 }
 struct Session {
     actor: String,
@@ -18,6 +19,7 @@ struct Session {
 pub struct Control {
     key: Option<[u8; 32]>,
     event_only: bool,
+    goals: bool,
     sessions: HashMap<u64, Session>,
     // A connection that asked for control cannot change to a player role.
     attempted: HashSet<u64>,
@@ -31,7 +33,7 @@ impl Control {
     pub fn new(mode: &str, key: Option<String>) -> Result<Self, String> {
         let key = match mode {
             "rules" => None,
-            "event" | "daily" => {
+            "event" | "daily" | "goals" => {
                 let key = key
                     .filter(|v| {
                         (32..=128).contains(&v.len())
@@ -41,11 +43,12 @@ impl Control {
                     .ok_or("Invalid or missing RANGER_KEY")?;
                 Some(Sha256::digest(key.as_bytes()).into())
             }
-            _ => return Err("RANGER_MODE must be rules, event or daily".into()),
+            _ => return Err("RANGER_MODE must be rules, event, daily or goals".into()),
         };
         Ok(Self {
             key,
             event_only: mode == "event",
+            goals: mode == "goals",
             sessions: HashMap::new(),
             attempted: HashSet::new(),
         })
@@ -67,6 +70,7 @@ impl Control {
         if packet.as_object().is_none_or(|o| o.len() != 4)
             || packet["worldId"] != world.id()
             || !world.supports_actor(actor)
+            || (self.goals && !world.supports_goals(actor))
         {
             return false;
         }
@@ -113,7 +117,7 @@ impl Control {
                     pending: None,
                 };
                 let mut replies = vec![json!({"type":"controlled","actor":actor})];
-                session.refresh(world, self.event_only, &mut replies);
+                session.refresh(world, self.event_only, self.goals, &mut replies);
                 self.sessions.insert(connection, session);
                 Some(replies)
             }
@@ -129,15 +133,28 @@ impl Control {
                 };
                 let mut replies = vec![];
                 // Check for an offer submitted since the most recent periodic poll.
-                session.refresh(world, self.event_only, &mut replies);
+                session.refresh(world, self.event_only, self.goals, &mut replies);
                 let id = &packet["id"];
-                let code = if session.pending.as_ref().is_none_or(|p| *id != p.id) {
-                    "stale"
-                } else if world.submit_actor(&session.actor, session.day, &packet["answer"]) {
-                    session.pending = None;
-                    "accepted"
-                } else {
-                    "rejected"
+                let answer = &packet["answer"];
+                let code = match session.pending.as_ref().filter(|p| *id == p.id) {
+                    None => "stale",
+                    Some(pending) => {
+                        // A reply must match both the original offer and what is
+                        // still possible now. Never reinterpret a goal as an order.
+                        let ok = match &pending.goals {
+                            Some(list) => {
+                                list.contains(answer)
+                                    && world.submit_goal(&session.actor, session.day, answer)
+                            }
+                            None => world.submit_actor(&session.actor, session.day, answer),
+                        };
+                        if ok {
+                            session.pending = None;
+                            "accepted"
+                        } else {
+                            "rejected"
+                        }
+                    }
                 };
                 replies.push(json!({"type":"decision_result","id":id,"code":code}));
                 Some(replies)
@@ -152,15 +169,19 @@ impl Control {
         if world.tick().is_multiple_of(5)
             && let Some(session) = self.sessions.get_mut(&connection)
         {
-            session.refresh(world, self.event_only, &mut replies);
+            session.refresh(world, self.event_only, self.goals, &mut replies);
         }
         replies
     }
 }
 
 impl Session {
-    fn refresh(&mut self, world: &World, event_only: bool, replies: &mut Vec<Value>) {
-        let observation = world.observe_actor(&self.actor, event_only);
+    fn refresh(&mut self, world: &World, event_only: bool, goals: bool, replies: &mut Vec<Value>) {
+        let observation = if goals {
+            world.observe_goals(&self.actor)
+        } else {
+            world.observe_actor(&self.actor, event_only)
+        };
         if let Some(pending) = &self.pending {
             if observation
                 .as_ref()
@@ -192,9 +213,14 @@ impl Session {
         self.pending = Some(Pending {
             id: id.clone(),
             offer: offer.clone(),
+            goals: goals.then(|| view["choices"].as_array().cloned().unwrap_or_default()),
         });
         self.seen.push(offer.clone());
-        replies.push(json!({"type":"decision","id":id,"view":view}));
+        let mut packet = json!({"type":"decision","id":id,"view":view});
+        if goals {
+            packet["scope"] = json!("goals");
+        }
+        replies.push(packet);
     }
 }
 
@@ -220,6 +246,62 @@ mod tests {
 
     fn resident(actor: &str) -> Value {
         json!({"type":"control","actor":actor,"worldId":"town","key":KEY})
+    }
+
+    #[test]
+    fn long_goals_are_scoped_to_one_actor_and_one_live_window() {
+        let mut c = control("goals");
+        let mut town = World::open("town", "town", 32, None).unwrap();
+        assert_eq!(
+            send(&mut c, &mut town, 9, resident("resident-1")),
+            vec![error("control_rejected")]
+        );
+        let mut w = World::open("town-pioneers", "town", 128, None).unwrap();
+        let mut hi = resident("resident-1");
+        hi["worldId"] = json!(w.id());
+        let first = send(&mut c, &mut w, 1, hi.clone())[1].clone();
+        assert_eq!(first["scope"], "goals");
+        assert!(first["view"].get("nearby").is_none());
+        assert!(!first.to_string().contains(KEY));
+        let choose =
+            |req: &Value, answer: Value| json!({"type":"decide","id":req["id"],"answer":answer});
+        let home = json!({"goal":"home"});
+        assert!(first["view"]["choices"].as_array().unwrap().contains(&home));
+        let old = choose(&first, home.clone());
+        assert_eq!(
+            send(
+                &mut c,
+                &mut w,
+                1,
+                choose(&first, json!({"action":"walk","target":"h1"}))
+            )[0]["code"],
+            "rejected"
+        );
+        w.advance_empty(210).unwrap();
+        assert!(c.poll(1, &w).is_empty());
+        c.detach(1);
+        let fresh = send(&mut c, &mut w, 2, hi.clone())[1].clone();
+        assert_eq!(send(&mut c, &mut w, 2, old)[0]["code"], "stale");
+        let choice = fresh["view"]["choices"][0].clone();
+        let accept = choose(&fresh, choice);
+        assert_eq!(
+            send(&mut c, &mut w, 2, accept.clone())[0]["code"],
+            "accepted"
+        );
+        assert_eq!(send(&mut c, &mut w, 2, accept)[0]["code"], "stale");
+        c.detach(2);
+        assert_eq!(send(&mut c, &mut w, 3, hi.clone()).len(), 1);
+        hi["actor"] = json!("resident-2");
+        let pending = send(&mut c, &mut w, 4, hi)[1].clone();
+        w.advance_empty(world_runtime::GOAL_WINDOW - 210).unwrap();
+        assert_eq!(
+            c.poll(4, &w),
+            vec![json!({"type":"cancel","id":pending["id"]})]
+        );
+        assert_eq!(
+            send(&mut c, &mut w, 4, choose(&pending, home))[0]["code"],
+            "stale"
+        );
     }
 
     #[test]

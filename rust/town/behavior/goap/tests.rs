@@ -1,6 +1,7 @@
 use super::*;
 use crate::{World, world::Scene};
 use search::{Opportunity, solve};
+mod ambition;
 mod animals;
 mod drainage;
 mod project_memory;

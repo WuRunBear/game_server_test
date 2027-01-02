@@ -734,7 +734,12 @@ impl Town {
         event_only: bool,
     ) -> Option<Value> {
         let r = &self.residents[index];
-        if !r.body.alive() || tick % CYCLE >= ORDER_DEADLINE || r.advised || r.order.is_some() {
+        if !r.body.alive()
+            || tick % CYCLE >= ORDER_DEADLINE
+            || r.advised
+            || r.order.is_some()
+            || r.follows_ambition(tick)
+        {
             return None;
         }
         let d = self.decision(s, tick, index);
@@ -807,6 +812,7 @@ impl Town {
             || !self.residents[index].body.alive()
             || tick % CYCLE >= ORDER_DEADLINE
             || self.residents[index].advised
+            || self.residents[index].follows_ambition(tick)
             || self.residents[index].order.is_some()
         {
             return false;
@@ -890,6 +896,7 @@ impl Town {
             }
             let hunger = r.body.hunger;
             if pioneers {
+                r.expire_ambition(tick);
                 r.check_footing(s, tick);
             }
             let moving = r.motion.goal.is_some();

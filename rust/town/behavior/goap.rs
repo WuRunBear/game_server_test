@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
+mod ambition;
 mod animals;
 mod drainage;
 mod effects;
@@ -162,6 +163,8 @@ struct Last {
 #[serde(deny_unknown_fields)]
 pub(in crate::town) struct Outlook {
     plan: Option<Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ambition: Option<ambition::Ambition>,
     #[serde(default, skip_serializing_if = "tasks::Journal::empty")]
     tasks: tasks::Journal,
     #[serde(default, skip_serializing_if = "places::Places::empty")]
@@ -214,6 +217,12 @@ impl Outlook {
         self.last = Some(Last { goal, result, tick });
     }
     pub(super) fn worked(&mut self, tick: u64, action: Action, at: Point, ok: bool) {
+        if ok
+            && action != Settle
+            && let Some(goal) = &mut self.ambition
+        {
+            goal.credit(action, tick);
+        }
         self.experience.record(action, at, tick, ok);
         self.receipt(tick, action, ok);
     }
@@ -241,6 +250,9 @@ impl Outlook {
     }
     pub(in crate::town) fn stop(&mut self, tick: u64) {
         self.plan = None;
+        if let Some(goal) = &mut self.ambition {
+            goal.stop(tick);
+        }
         self.tasks.cancel(tick);
         self.housing.stop();
     }
@@ -252,6 +264,7 @@ impl Outlook {
             .collect();
         let lookout = active.filter(|p| p.goal == Goal::Scout).and(r.motion.goal);
         json!({"goal":active.map(|p|p.goal),"lookout":lookout,"steps":steps,"peer":active.and_then(|p|p.peer).map(|i|format!("resident-{}",i+1)),
+            "ambition":self.ambition.map(|a| a.view(r)),
             "places":self.places.view(),"task": self.tasks.view(r), "lastTask":self.tasks.last_view(),
             "animal":active.and_then(|p|p.steps.iter().find_map(Step::target)),
             "since":active.map(|p|p.since),"cost":active.map(|p|p.cost),"urgency":active.map(|p|p.urgency),
@@ -270,6 +283,9 @@ impl Outlook {
         if version < 26
             && (self.done.contains_key(&Goal::Scout)
                 || self.last.is_some_and(|last| last.goal == Goal::Scout))
+            || self
+                .ambition
+                .is_some_and(|a| version < 30 || !a.valid(r, tick))
             || !self.places.valid(stores, me, count, tick, version)
             || !self.experience.valid(tick, stores.cols(), version)
             || version < 23 && !self.experience.empty()

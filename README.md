@@ -60,7 +60,7 @@ cargo run --locked --release -- empty
 
 | 场景 | 用途 | 场景存档 |
 | --- | --- | --- |
-| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v29，分散开局写 v29，原镇写 v17，内含生态 v10 |
+| `town` | 3200 或 12800 边长，默认试玩 300 人分散开局，支持自建聚落和历史回看 | 小镇读 v1 至 v30，分散开局写 v30，原镇写 v17，内含生态 v10 |
 | `outpost` | 3200 × 3200 前哨站，可与巡林员协作 | 前哨站读 v4 至 v6，写 v6，内含生态 v10 |
 | `wilds` | 大岛生态，玩家可观察、清草和移走枯落物 | 生态读 v8 至 v10，写 v10 |
 | `island` | 800 × 800 荒岛求生，支持浏览器试玩 | 可读取 v1 至 v8，写入 v8 |
@@ -297,7 +297,9 @@ v26 起居民与受托观察新增 `outlook.housing.lastWet`，值为空或含 `
 
 ### 给指定居民接入模型
 
-默认无需模型。沿用独立的 `ranger` 程序，一个进程可用 `RANGER_ACTORS=resident-1,resident-2` 接管多名居民，也兼容单个 `RANGER_ACTOR`。使用本机兼容 Chat Completions 的非流式接口，详见[推理预算、故障恢复和短计划](docs/RUNTIME.md)。以下 PowerShell 7.2+ 示例在同一终端启动一名居民的控制客户端和小镇。先填入本机实际接口和模型名。
+**试一次三天目标。** 分散小镇 v30 可以把长期方向交给模型。Windows 用户在根目录 `.env` 中单独写一行 `OPENCODE_API_KEY=你的密钥`，运行 [play-town-ai.cmd](play-town-ai.cmd)。默认使用独立世界 `town-ai`、1 号居民、OpenCode Go 的 Jev 1.16，每次启动合计最多发出 **1 次** 模型请求。选择观察者，点地图上方「镜头内长期目标」查看居民的进度。活动目标会持续到完成、失效或到期。普通 `play-town.cmd` 默认不调用模型。操作和实际对照见[居民长期目标](docs/TOWN_GOALS.md)。
+
+**本机控制。** 以下示例是每日动作模式。默认无需模型。沿用独立的 `ranger` 程序，一个进程可用 `RANGER_ACTORS=resident-1,resident-2` 接管多名居民，也兼容单个 `RANGER_ACTOR`。使用本机兼容 Chat Completions 的非流式接口，详见[推理预算、故障恢复和短计划](docs/RUNTIME.md)。以下 PowerShell 7.2+ 示例在同一终端启动一名居民的控制客户端和小镇。先填入本机实际接口和模型名。
 
 ```powershell
 cargo build --release --locked --bins
@@ -311,8 +313,8 @@ $controller = Start-Process -FilePath .\target\release\ranger.exe -PassThru -Win
 try { .\target\release\world-runtime.exe play-town } finally { if (!$controller.HasExited) { $controller.Kill() } }
 ```
 
-- `rules` 关闭外部控制。即使设置了密钥，小镇仍需显式启用 `daily` 或 `event`。前者每天早晨可请求一次，后者限于遇险、上次行动受阻、明显饥饿或附近家中存粮低于 10 点的时刻。
-- 控制连接沿用[控制连接协议](#控制连接协议)，将 `worldId` 设为实际世界名，`actor` 填已有居民的编号，建镇时为 `resident-1` 至 `resident-50`，后续出生依次追加。同一居民同时只能有一个控制者，不同居民可并发。该密钥可以申请镇内任一居民，请只交给可信的本机控制客户端。
+- `rules` 关闭外部控制。即使设置了密钥，小镇仍需显式启用外部控制。单次行动模式有 `daily` 和 `event`。前者每天早晨可请求一次，后者限于遇险、上次行动受阻、明显饥饿或附近家中存粮低于 10 点的时刻。
+- 控制连接沿用[控制连接协议](#控制连接协议)，将 `worldId` 设为实际世界名，`actor` 填已有居民的编号，原镇初始编号为 `resident-1` 至 `resident-50`，分散开局至 `resident-300`，后续出生依次追加。同一居民同时只能有一个控制者，不同居民可并发。该密钥可以申请镇内任一居民，请只交给可信的本机控制客户端。
 - 只从该居民 `view.choices` 中选一个完整对象，如 `{"action":"eat","target":"h460"}`。视图包含自身坐标、需求、身边地块和可见库存。第 200 步关闭外部指令窗口，模型默认限时 8 秒且须遵守更短的剩余期限。等待期间居民继续自主行动，已采纳的指令在下一次就绪时处理，途中可被打断，到场后重新裁决。迟到、掉线、答案无效或无人接管时继续本地决策。模型无法直接修改物资、位置或时间。
 
 ## 大岛生态实验
@@ -441,7 +443,7 @@ try { .\target\release\world-runtime.exe outpost } finally { if (!$controller.Ha
 
 ### 控制连接协议
 
-使用与普通玩家相同的 WebSocket 端口。世界将一个巡林员的控制权独占授予一条连接。普通玩家连接不能升级为控制连接。协议使用明文 WebSocket，建议保留本机监听。
+使用与普通玩家相同的 WebSocket 端口。每位巡林员或受控居民只接受一条控制连接。分散小镇 `goals` 模式会在 `decision` 上加 `scope: "goals"`，从该居民的候选中选择一个目标，例如 `{"goal":"company"}`，本日第 600 步截止。下表用前哨站单次行动说明。普通玩家连接不能升级为控制连接。协议使用明文 WebSocket，建议保留本机监听。
 
 | 方向 | 消息和处理 |
 | --- | --- |

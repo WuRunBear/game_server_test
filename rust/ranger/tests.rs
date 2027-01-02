@@ -18,7 +18,7 @@ async fn listeners() -> (Client, TcpListener, TcpListener) {
     (
         Client {
             world,
-            advisor,
+            advisor: Advisor::Local(advisor),
             world_id: "coast".into(),
             actor: RANGER.into(),
             key: KEY.into(),
@@ -332,4 +332,39 @@ async fn model_timeout_and_malformed_replies_are_not_submitted() {
             });
         assert!(result.is_none());
     }
+}
+
+#[tokio::test]
+async fn a_local_goal_is_one_direction_and_a_slow_model_cannot_hold_the_actor() {
+    let (mut c, _server, model) = listeners().await;
+    c.actor = "resident-1".into();
+    let view = json!({"actor":c.actor,"day":1,"choices":[{"goal":"home"},{"goal":"craft"}]});
+    for (reply, valid) in [
+        (r#"{"goal":"craft"}"#, true),
+        (r#"{"goal":"stores"}"#, false),
+        (r#"{"plan":[{"goal":"craft"}]}"#, false),
+        (r#"{"action":"rest"}"#, false),
+    ] {
+        let (proposal, ()) = tokio::join!(
+            c.answer("goal".into(), view.clone(), Some(5000), None),
+            async {
+                let (socket, got) = http_request(&model).await;
+                assert_eq!(got, view);
+                respond(socket, reply).await;
+            }
+        );
+        assert_eq!(proposal.is_some(), valid);
+        if let Some(p) = proposal {
+            assert!(p.continuation.is_none());
+            assert_eq!(
+                serde_json::from_str::<Value>(p.message.to_text().unwrap()).unwrap()["answer"],
+                json!({"goal":"craft"})
+            );
+        }
+    }
+    let (expired, ()) = tokio::join!(c.answer("late".into(), view, Some(500), None), async {
+        let (socket, _) = http_request(&model).await;
+        assert_cancelled(socket).await;
+    });
+    assert!(expired.is_none());
 }

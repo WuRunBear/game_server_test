@@ -242,6 +242,7 @@ impl Decision<'_> {
         self.free_time(&mut ops);
         self.animal_options(town, &mut ops);
         self.weigh_task(&mut ops);
+        self.weigh_ambition(&mut ops);
         self.sources(&mut ops);
         self.pantry_options(&mut ops);
         let scout = self

@@ -28,8 +28,13 @@ impl Clock {
 
     // This is an advisory budget for the model. The world checks the actual
     // decision deadline again when it receives every answer.
-    pub fn decision_ms(&self, tick: u64) -> u64 {
-        let left = 200_u64.saturating_sub(tick % CYCLE);
+    pub fn decision_ms(&self, tick: u64, goals: bool) -> u64 {
+        let window = if goals {
+            world_runtime::GOAL_WINDOW
+        } else {
+            200
+        };
+        let left = window.saturating_sub(tick % CYCLE);
         (left * self.tick_ms).saturating_sub(self.elapsed_ms(Instant::now()))
     }
 
@@ -59,6 +64,14 @@ mod tests {
     use tokio::{net::TcpListener, sync::oneshot};
     use tokio_tungstenite::connect_async;
     use world_runtime::World;
+
+    #[test]
+    fn goals_keep_a_longer_window_without_extending_orders() {
+        let clock = Clock::start(50, 0);
+        assert_eq!(clock.decision_ms(200, false), 0);
+        assert!((19_000..=20_000).contains(&clock.decision_ms(200, true)));
+        assert_eq!(clock.decision_ms(world_runtime::GOAL_WINDOW, true), 0);
+    }
 
     #[test]
     fn restart_preserves_clock_debt_substeps_and_old_speed() {
